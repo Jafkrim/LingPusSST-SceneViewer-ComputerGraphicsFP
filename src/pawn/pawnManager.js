@@ -19,34 +19,57 @@ export class PawnManager {
     this.inputManager = inputManager;
     this.aspect = Math.max(0.01, aspect);
 
+    const reversedZEnabled = config.reversedZ ?? true;
+    const fallbackFar = config.far ?? 1000;
     const fov = config.fov ?? 60;
-    const near = config.near ?? 0.05;
-    const far = config.far ?? 2000;
+    const near = config.near ?? 0.3;
+    const far = reversedZEnabled ? Infinity : fallbackFar;
+    const initialPerspFar = Number.isFinite(far) ? far : 1e12;
+    const initialOrthoDepth = Number.isFinite(far) ? Math.max(2000, far) : 1000000;
     const orthoHalf = config.defaultOrthoSize ?? 12;
 
-    this.perspectiveCamera = new THREE.PerspectiveCamera(fov, this.aspect, near, far);
+    this.perspectiveCamera = new THREE.PerspectiveCamera(fov, this.aspect, near, initialPerspFar);
     this.orthographicCamera = new THREE.OrthographicCamera(
       -orthoHalf * this.aspect,
       orthoHalf * this.aspect,
       orthoHalf,
       -orthoHalf,
-      near,
-      far
+      -initialOrthoDepth,
+      initialOrthoDepth
     );
 
-    const initPos = new THREE.Vector3(
-      config.initialPosition?.x ?? 5,
-      config.initialPosition?.y ?? 3.5,
-      config.initialPosition?.z ?? 5
-    );
+    this._defaultConfig = {
+      fov,
+      near,
+      far,
+      fallbackFar,
+      orthoHalf,
+      position: new THREE.Vector3(
+        config.initialPosition?.x ?? 5,
+        config.initialPosition?.y ?? 3.5,
+        config.initialPosition?.z ?? 5
+      ),
+      target: new THREE.Vector3(0, 0, 0),
+    };
+
+    const initPos = this._defaultConfig.position.clone();
     this.perspectiveCamera.position.copy(initPos);
-    this.perspectiveCamera.lookAt(0, 0, 0);
+    this.perspectiveCamera.lookAt(this._defaultConfig.target);
 
     this.orthographicCamera.position.copy(initPos);
     this.orthographicCamera.quaternion.copy(this.perspectiveCamera.quaternion);
     this._orthoHalfHeight = orthoHalf;
     this._perspNear = near;
     this._perspFar = far;
+    this._reversedZ = Boolean(reversedZEnabled);
+
+    const origUpdateProj = this.perspectiveCamera.updateProjectionMatrix.bind(this.perspectiveCamera);
+    this.perspectiveCamera.updateProjectionMatrix = () => {
+      if (this._reversedZ && !Number.isFinite(this._perspFar)) {
+        this.perspectiveCamera.far = 1e12;
+      }
+      origUpdateProj();
+    };
 
     this.projection = 'perspective';
     this.camera = this.perspectiveCamera;
@@ -79,6 +102,28 @@ export class PawnManager {
 
     this.eventBus.on('camera:updateLens', (patch = {}) => {
       this.updateLens(patch);
+    });
+
+    this.eventBus.on('render:reversedZChanged', ({ reversedZ } = {}) => {
+      this._reversedZ = Boolean(reversedZ);
+      if (this._reversedZ) {
+        this._perspFar = Infinity;
+        this.perspectiveCamera.far = 1e12;
+      } else if (!Number.isFinite(this._perspFar) || this._perspFar > 100000) {
+        this._perspFar = this._defaultConfig.fallbackFar;
+        this.perspectiveCamera.far = this._perspFar;
+      }
+      const orthoDepth = Number.isFinite(this._perspFar) ? Math.max(2000, this._perspFar) : 1000000;
+      this.orthographicCamera.near = -orthoDepth;
+      this.orthographicCamera.far = orthoDepth;
+      this.perspectiveCamera.updateProjectionMatrix();
+      this._updateOrthoFrustum();
+      this.eventBus.emit('camera:lensChanged', {
+        fov: this.perspectiveCamera.fov,
+        near: this.perspectiveCamera.near,
+        far: this._perspFar,
+        projection: this.projection,
+      });
     });
   }
 
@@ -202,10 +247,15 @@ export class PawnManager {
       this._perspNear = Math.max(0.001, near);
       this.perspectiveCamera.near = this._perspNear;
     }
-    if (typeof far === 'number' && Number.isFinite(far)) {
-      this._perspFar = Math.max(50, far);
-      this.perspectiveCamera.far = this._perspFar;
-      const orthoDepth = Math.max(2000, this._perspFar);
+    if (typeof far === 'number' && !Number.isNaN(far)) {
+      const clamped = Math.max(50, far);
+      if (this._reversedZ) {
+        this._perspFar = clamped >= 1000000 ? Infinity : clamped;
+      } else {
+        this._perspFar = Math.min(100000, clamped);
+      }
+      this.perspectiveCamera.far = Number.isFinite(this._perspFar) ? this._perspFar : 1e12;
+      const orthoDepth = Number.isFinite(this._perspFar) ? Math.max(2000, this._perspFar) : 1000000;
       this.orthographicCamera.near = -orthoDepth;
       this.orthographicCamera.far = orthoDepth;
     }
@@ -215,7 +265,7 @@ export class PawnManager {
     this.eventBus.emit('camera:lensChanged', {
       fov: this.perspectiveCamera.fov,
       near: this.perspectiveCamera.near,
-      far: this.perspectiveCamera.far,
+      far: this._perspFar,
       projection: this.projection,
     });
   }
@@ -228,6 +278,47 @@ export class PawnManager {
     this.orthographicCamera.top = halfH;
     this.orthographicCamera.bottom = -halfH;
     this.orthographicCamera.updateProjectionMatrix();
+  }
+
+  resetToDefault() {
+    const def = this._defaultConfig;
+    if (!def) return;
+
+    this.setMode('surveyor');
+    this.setProjection('perspective');
+
+    this._perspNear = def.near;
+    this._perspFar = this._reversedZ ? Infinity : def.fallbackFar;
+    this._orthoHalfHeight = def.orthoHalf;
+
+    this.perspectiveCamera.fov = def.fov;
+    this.perspectiveCamera.near = def.near;
+    this.perspectiveCamera.far = Number.isFinite(this._perspFar) ? this._perspFar : 1e12;
+    this.perspectiveCamera.up.set(0, 1, 0);
+    this.perspectiveCamera.position.copy(def.position);
+    this.perspectiveCamera.lookAt(def.target);
+    this.perspectiveCamera.updateProjectionMatrix();
+
+    this.orthographicCamera.up.set(0, 1, 0);
+    this.orthographicCamera.position.copy(def.position);
+    this.orthographicCamera.quaternion.copy(this.perspectiveCamera.quaternion);
+    this.orthographicCamera.zoom = 1;
+    this._updateOrthoFrustum();
+
+    const ctrl = this._activeController;
+    if (ctrl) {
+      ctrl.clearTarget?.();
+      ctrl._focusGoal = null;
+      ctrl._orbitGoal = null;
+      ctrl._syncAngles?.();
+    }
+
+    this.eventBus.emit('camera:lensChanged', {
+      fov: this.perspectiveCamera.fov,
+      near: this.perspectiveCamera.near,
+      far: this._perspFar,
+      projection: this.projection,
+    });
   }
 
   resize(width, height) {

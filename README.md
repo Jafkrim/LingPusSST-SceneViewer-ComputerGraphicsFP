@@ -170,7 +170,7 @@ Custom themes use a declarative **JSON** schema so external palettes can be vali
 src/config/
 ├── cameraSettings.json   # Per-mode speeds, Sprint/Alt multipliers, FOV/distance limits, drone inertia/tilt, and roll recovery.
 ├── keybinds.json         # Default action-to-input mappings loaded by InputManager and resettable in Settings.
-└── uiSettings.json       # Default UI scale, animations, pie menus, editor dock dimensions, gizmo colors, viewport guides, and Content Browser rules.
+└── uiSettings.json       # Default UI scale, animations, pie menus, editor dock dimensions, gizmo colors, viewport guides, preset menus, and Content Browser rules.
 ```
 
 #### Core Engine (`src/engine/`)
@@ -192,7 +192,7 @@ src/pawn/
 │   ├── droneController.js      # Quadcopter physics with 3D aim-aligned thrust, motor spool-up lag, rotational inertia, and yaw-turn banking.
 │   ├── surveyorController.js   # RMB-hold Fly mode and RMB-up Alt-modified Orbit/Pan/Zoom with selection framing.
 │   └── walkController.js       # First-person gravity movement with spatialIndex ground & wall collision.
-└── pawnManager.js              # Owns Perspective & Orthographic cameras, switches controllers, and updates active navigation.
+└── pawnManager.js              # Owns Perspective & Orthographic cameras (with Reversed-Z infinite far support), switches controllers, and updates active navigation.
 ```
 
 #### Rendering Pipeline (`src/rendering/`)
@@ -201,7 +201,7 @@ Owns WebGL rendering, lighting, custom shaders, render styles, passes, dynamic w
 src/rendering/
 ├── lighting/                          # Direct/indirect lighting, reflections, sky/IBL, and solar/lunar cycle
 │   ├── globalIlluminationSystem.js    # Interval-updated real-time probes and screen-space indirect bounce.
-│   ├── lightingRig.js                 # Sun/moon directional lights, ambient fill, and penumbra-capable shadow maps.
+│   ├── lightingRig.js                 # Manages the scene Lighting container group, optional Sun/Moon directional lights, ambient fill, and penumbra-capable shadow maps.
 │   ├── reflectionSystem.js            # Real-time/probe cubemaps blended with screen-space reflections (SSR) and planar/puddle surfaces.
 │   ├── skyboxSystem.js                # Loads HDR/EXR maps, generates IBL PMREM, and renders procedural aurora sky domes.
 │   └── timeOfDaySystem.js             # Computes sun/moon angles from lat/lon, date/time (Y-M-D H:M:S), and timezone offset.
@@ -229,7 +229,7 @@ src/rendering/
 │   └── weatherSystem.js               # Manages weather presets (clear, fog, rain, storm, snow, blizzard, dust), wind, precipitation, and auroras.
 ├── batchPoolManager.js                # Pools identical static GLB/GLTF geometries/materials into Three.js BatchedMesh instances with proxy transforms & BVH colliders.
 ├── gizmoGuides.js                     # Renders screen-space-scaled 3D Translate, Rotate, and Scale gizmo handles with axis/plane/free-drag highlighting.
-├── renderPipeline.js                  # Manages WebGLRenderer, active render style, screen-space selection silhouette outline pass, and telemetry.
+├── renderPipeline.js                  # Manages WebGLRenderer (with EXT_clip_control Reversed-Z support), active render style, screen-space selection silhouette outline pass, and telemetry.
 └── viewportGuides.js                  # Renders infinite shader floor/ortho grids and world XYZ axes excluded from scene saves.
 ```
 
@@ -237,7 +237,7 @@ src/rendering/
 ```text
 src/root/
 ├── index.html    # HTML shell hosting the viewport canvas container and UI overlay mount points.
-├── main.js       # Entry point that wires the engine, registers subsystems/tools, and starts the loop.
+├── main.js       # Entry point that wires the engine, registers subsystems/tools, handles preset spawning, and starts the loop.
 └── style.css     # Full-viewport layout rules and HUD styling backed by CSS custom properties.
 ```
 
@@ -246,7 +246,7 @@ User-triggered tools for scene assembly, transform manipulation, inspection, and
 ```text
 src/tools/
 ├── measurementTool.js  # Picks two 3D surface points to compute and display real-world distance.
-├── placementTool.js    # Spawns dragged models/prefabs from the Content Browser with surface & nearest-vertex snapping.
+├── placementTool.js    # Spawns dragged models, prefabs, preset lights, and 1m preset shapes with surface & nearest-vertex snapping.
 ├── sectionCutTool.js   # Applies interactive clipping planes to slice geometry and inspect interiors.
 ├── selectionTool.js    # Runs BVH/BatchedMesh raycasting on pointer selection (single & Ctrl/Cmd multi-select) and renders selection masks.
 └── transformTool.js    # Drives interactive Translate/Rotate/Scale gizmo manipulation, Global/Local space toggling, and Shift+Drag duplication.
@@ -258,7 +258,11 @@ DOM overlay panels decoupled from WebGL rendering logic and scene state:
 src/ui/
 ├── assetPreviewRenderer.js                # Offscreen WebGL & 2D thumbnail generator with LRU caching for models, prefabs, HDR/EXR maps, and textures.
 ├── panels/                                # Modular HUD control panels
+│   ├── inspectorSections/                 # Modular sub-sections auto-discovered inside InspectorPanel
+│   │   ├── lightSection.js                # Edits light color, intensity, attenuation range, spotlight cone/penumbra, area dimensions, and shadow casting.
+│   │   └── transformSection.js            # UE5-style Location/Rotation/Scale rows with axis scrubbers, uniform scale lock, light scale lock, and per-row reset.
 │   ├── renderSections/                    # Modular sub-sections auto-discovered inside RenderPanel
+│   │   ├── depthBufferSection.js          # Toggles hardware Reversed-Z logarithmic depth buffering.
 │   │   └── viewportGuidesSection.js       # Toggles viewport grid and world XYZ axes visibility.
 │   ├── settingSections/                   # Modular sub-sections auto-discovered inside SettingsPanel
 │   │   ├── appearanceSection.js           # Controls active UI theme and global UI scale (80%–160%).
@@ -266,14 +270,14 @@ src/ui/
 │   │   └── keybindsSection.js             # Displays and captures custom keyboard/mouse shortcut rebindings with reset support.
 │   ├── contentBrowserPanel.js             # Content drawer with auto-compacting hierarchy, category filters, relevance search, thumbnails, and drag-to-place.
 │   ├── editorPanel.js                     # Docked right-side panel hosting the resizable Hierarchy tree and tabbed Inspector / Render panes.
-│   ├── hierarchyPanel.js                  # Scene outliner tree displaying active scene entities and multi-selection state.
-│   ├── inspectorPanel.js                  # UE5-style Location/Rotation/Scale inspector with axis scrubbers, uniform scale lock, and per-row reset.
+│   ├── hierarchyPanel.js                  # Scene outliner tree displaying Lighting & World entities with multi-selection and double-click inline rename.
+│   ├── inspectorPanel.js                  # Auto-discovers and renders modular property sections for the active selection.
 │   ├── pieMenuPanel.js                    # Config-driven radial pie menus (Tab for panels, ` for camera projection).
-│   ├── renderPanel.js                     # Hosts collapsible render sections (viewport guides, render styles, lighting, post-processing).
+│   ├── renderPanel.js                     # Hosts collapsible render sections (depth buffer, viewport guides, render styles, lighting, post-processing).
 │   ├── settingsPanel.js                   # Centered modal managing UI appearance, Content Browser preview formats, and keybinds.
 │   ├── statsPanel.js                      # Displays real-time FPS, frame time, EXT_disjoint_timer_query GPU time, draw calls, triangles, GPU, and GLSL versions.
 │   ├── viewportGizmoPanel.js              # Non-interactive top-right 3D axis orientation indicator.
-│   └── viewportToolbarPanel.js            # UE5-adapted top viewport toolbar (File actions, Gizmo modes, Global/Local space, Camera projection/clipping, Controller, View mode).
+│   └── viewportToolbarPanel.js            # UE5-adapted top viewport toolbar (File actions, Gizmo modes, Global/Local space, Camera projection/clipping, Controller, View mode, and right-aligned Light/Shape preset menus).
 ├── themes/                                # Built-in theme presets and runtime JSON theme manager
 │   ├── builtInDark.json                   # Built-in dark CSS token preset.
 │   ├── builtInLight.json                  # Built-in light CSS token preset.
@@ -285,15 +289,18 @@ src/ui/
 Stateless helper functions reused across modules:
 ```text
 src/utils/
-├── disposal.js   # Stateless recursive helpers for disposing Three.js geometries, materials, and textures.
-├── math.js       # Pure math helpers for clamping, interpolation, grid/nearest snapping, and solar angle math.
-└── noise.js      # Deterministic 2D/3D procedural noise, fBm, and ripple generators for weather and surface effects.
+├── disposal.js         # Stateless recursive helpers for disposing Three.js geometries, materials, and textures.
+├── math.js             # Pure math helpers for clamping, interpolation, grid/nearest snapping, and solar angle math.
+├── noise.js            # Deterministic 2D/3D procedural noise, fBm, and ripple generators for weather and surface effects.
+└── numericScrubber.js  # Reusable UE5-style horizontal pointer-lock numeric drag scrubber for inputs and axis tags.
 ```
 
 #### Scene & Spatial Management (`src/world/`)
 ```text
 src/world/
-├── sceneManager.js     # Owns the active scene graph, entity lifecycle, duplication, multi-selection, viewport backdrop sync, and material caching.
+├── presetLight.js      # Factory constructors for PointLight, SpotLight, DirectionalLight, and RectAreaLight with 3-axis ZXY aim sync and locked scale.
+├── presetShape.js      # Factory constructors for exact 1m geometric primitives (Cube, Sphere, Cylinder, Plane, Cone, Torus).
+├── sceneManager.js     # Owns the active scene graph (Lighting & World groups), entity lifecycle, duplication, multi-selection, viewport backdrop sync, and material caching.
 ├── sceneSerializer.js  # Serializes and restores .scene.json layouts and spawns .glb/.gltf/.prefab.json entities.
 └── spatialIndex.js     # Builds and maintains BVH acceleration structures (including BatchedMesh colliders) for fast raycasting, snapping, and collision.
 ```
@@ -304,80 +311,100 @@ All camera controllers, viewport tools, and UI panels query **logical action IDs
 
 #### Cursor & Controller Behavior Rules
 
-* **Surveyor (`surveyorController.js`):** Hybrid viewport camera combining **Orbit** and **Fly** in one mode, plus smooth roll recovery (`rollRecoverySpeed`):
-  * **Orbit State (Default / `RMB` Released):** Mouse cursor moves freely to hover, click, and drag gizmo handles. Without a selection (`target === null`), `Alt + LMB Drag` does nothing, `Alt + RMB Drag` hides/locks the cursor to pan across the screen plane using `fallbackPanDistance`, `Alt + Scroll` / pinch does nothing, and `F` does nothing. With a selected object/prefab, `Alt + LMB Drag` hides/locks the cursor to orbit around the target (`orbitSpeed`), `Alt + RMB Drag` hides/locks the cursor to pan both camera and target (`panSpeed`), `Alt + Scroll` or trackpad/touch pinch dollies near/far around the target (`dollySpeed`, accelerated by `Shift`), and `F` frames the selection (`defaultFocusDistance`).
-  * **Fly State (`RMB` Held without `Alt`):** Captures and hides the cursor for free-look (`RMB` + mouse move) with `WASD` horizontal movement, `E`/`Q` vertical movement, `Shift` sprint, and `Alt` slow precision. Releasing `RMB` immediately returns to Orbit state and restores the cursor.
-* **Drone (`droneController.js`):** Simulates quadcopter flight with velocity inertia (`horizontalAccel`, `verticalAccel`, `horizontalDrag`, `verticalDrag`), angular damping, pitch/roll banking into turns (`maxTiltDeg`, `tiltResponsiveness`), sphere collision bounce (`collisionRadius`, `collisionBounce`), and thrust along the drone's local forward, right, and tilted rotor `up` vector (`E`/`Q`). Automatically requests pointer lock on activation and `LMB` click, or looks while `RMB` is held; `Esc` releases pointer lock.
-* **Walk (`walkController.js`):** First-person gravity movement (`WASD`, `Space` to jump when grounded via `spatialIndex.resolveWalk`) with smooth roll recovery. Contains no virtual floor at `y = 0`, allowing free-fall off edges until `spatialIndex.js` resolves collision with scene geometry. Requests pointer lock on activation and `LMB` click, or looks while `RMB` is held; `Esc` releases pointer lock.
-* **FOV Zoom & Recovery (`baseController.js`):** Holding `C` (`camera.zoomIn`) or `Z` (`camera.zoomOut`) narrows or widens camera FOV (`fovZoomSpeed`, clamped between `minFov` and `maxFov`) in both **Orbit** and **Fly** states (as well as **Drone** and **Walk**). On release, FOV smoothly recovers back toward `defaultFov` (`fovRecoverySpeed`)—except during **Surveyor Fly** (`holdReturn = true`), which holds the zoomed FOV while `RMB` fly remains active and recovers once `RMB` is released.
+* **Surveyor (`surveyorController.js`):**
+  * Hybrid **Orbit** and **Fly** camera with smooth roll recovery (`rollRecoverySpeed`).
+  * **Orbit State (`RMB` Released):**
+    * Cursor remains free for gizmo interaction.
+    * **Unselected (`target === null`):** `Alt + RMB Drag` locks cursor to pan screen plane (`fallbackPanDistance`); `Alt + LMB Drag`, `Alt + Scroll` / pinch, and `F` are inactive.
+    * **Selected:** `Alt + LMB Drag` orbits target (`orbitSpeed`); `Alt + RMB Drag` pans camera and target (`panSpeed`); `Alt + Scroll` / pinch dollies (`dollySpeed`, accelerated by `Shift`); `F` frames selection (`defaultFocusDistance`).
+  * **Fly State (`RMB` Held without `Alt`):**
+    * Captures/hides cursor for free-look (`RMB` + move) with `WASD` planar move, `E`/`Q` vertical move, `Shift` sprint, and `Alt` precision.
+    * Releasing `RMB` restores Orbit state and cursor.
+* **Drone (`droneController.js`):**
+  * Quadcopter flight physics with velocity inertia (`horizontalAccel`, `verticalAccel`, `horizontalDrag`, `verticalDrag`) and angular damping.
+  * Pitch/roll banking into turns (`maxTiltDeg`, `tiltResponsiveness`) and sphere collision bounce (`collisionRadius`, `collisionBounce`).
+  * Thrusts along local forward, right, and tilted rotor `up` vector (`E`/`Q`).
+  * Requests pointer lock on activation and `LMB` click, or looks while `RMB` is held (`Esc` releases pointer lock).
+* **Walk (`walkController.js`):**
+  * First-person gravity movement (`WASD`, `Space` jump when grounded via `spatialIndex.resolveWalk`) with roll recovery.
+  * No virtual `y = 0` floor; free-falls until `spatialIndex.js` resolves geometry collision.
+  * Requests pointer lock on activation and `LMB` click, or looks while `RMB` is held (`Esc` releases pointer lock).
+* **FOV Zoom & Recovery (`baseController.js`):**
+  * Holding `C` (`camera.zoomIn`) or `Z` (`camera.zoomOut`) adjusts FOV (`fovZoomSpeed`, clamped to `minFov`–`maxFov`).
+  * Smoothly recovers to `defaultFov` (`fovRecoverySpeed`) on release, except in **Surveyor Fly** (`holdReturn = true`), which holds zoom until `RMB` is released.
 
 #### Default Action Bindings (`src/config/keybinds.json`)
 
 | Category | Logical Action ID | Default Input(s) | Behavior |
 | :--- | :--- | :--- | :--- |
-| **Scene File** | `scene.new` | `Ctrl + N` | Clears current scene entities and resets scene title to `Untitled` (**Surveyor** mode). |
-| | `scene.load` | `Ctrl + O` | Opens native file picker to load a `.scene.json` file from disk (**Surveyor** mode). |
-| | `scene.save` | `Ctrl + S` | Saves the current scene layout to `public/` via `/__scene/save` (**Surveyor** mode). |
-| | `scene.delete` | `Delete` / `Backspace` | Deletes all currently selected scene entities. |
-| **Mode Switching** | `camera.mode.surveyor` | `1` (`Digit1`) | Switch active controller to **Surveyor** (Hybrid Orbit/Fly). |
-| | `camera.mode.drone` | `2` (`Digit2`) | Switch active controller to **Drone**. |
-| | `camera.mode.walk` | `3` (`Digit3`) | Switch active controller to **Walk**. |
-| **View Modes** | `view.mode.1` – `view.mode.6` | `4` – `9` (`Digit4`–`Digit9`) | Switch viewport rendering/diagnostic view mode (`Lit`, `Unlit`, `Wireframe`, `Lighting`, `Reflection`, `Collision`). |
-| **Transform Gizmo** | `gizmo.none` | `Q` (`KeyQ`) | Hides transform gizmo handles when `RMB` fly is not held (**Surveyor** mode). |
-| | `gizmo.translate` | `W` (`KeyW`) | Activates Location (Translate) gizmo when `RMB` fly is not held (**Surveyor** mode). |
-| | `gizmo.rotate` | `E` (`KeyE`) | Activates Rotation gizmo when `RMB` fly is not held (**Surveyor** mode). |
-| | `gizmo.scale` | `R` (`KeyR`) | Activates Scale gizmo when `RMB` fly is not held (**Surveyor** mode). |
-| | `gizmo.toggleSpace` | `Ctrl + ~` | Toggles gizmo coordinate space between **Global** and **Local**. |
+| **Scene File** | `scene.new` | `Alt + N` | Clears current scene entities and resets scene title to `Untitled` (**Surveyor** mode). |
+| | `scene.load` | `Alt + O` | Opens native file picker to load a `.scene.json` file from disk (**Surveyor** mode). |
+| | `scene.save` | `Alt + S` | Saves the current scene layout to `public/` via `/__scene/save` (**Surveyor** mode). |
+| | `scene.delete` | `Delete` | Deletes all currently selected entities inside **Lighting** or **World**. |
+| **Mode Switching** | `camera.mode.surveyor` | `1` | Switch active controller to **Surveyor** (Hybrid Orbit/Fly). |
+| | `camera.mode.drone` | `2` | Switch active controller to **Drone**. |
+| | `camera.mode.walk` | `3` | Switch active controller to **Walk**. |
+| **View Modes** | `view.mode.1` | `4` | Switch viewport view mode to **Lit**. |
+| | `view.mode.2` | `5` | Switch viewport view mode to **Unlit**. |
+| | `view.mode.3` | `6` | Switch viewport view mode to **Wireframe**. |
+| | `view.mode.4` | `7` | Switch viewport view mode to **Lighting**. |
+| | `view.mode.5` | `8` | Switch viewport view mode to **Reflection**. |
+| | `view.mode.6` | `9` | Switch viewport view mode to **Collision**. |
+| **Transform Gizmo** | `gizmo.none` | `Q` | Hides transform gizmo handles when `RMB` fly is not held (**Surveyor** mode). |
+| | `gizmo.translate` | `W` | Activates Location (Translate) gizmo when `RMB` fly is not held (**Surveyor** mode). |
+| | `gizmo.rotate` | `E` | Activates Rotation gizmo when `RMB` fly is not held (**Surveyor** mode). |
+| | `gizmo.scale` | `R` | Activates Scale gizmo when `RMB` fly is not held (**Surveyor** mode). |
+| | `gizmo.toggleSpace` | `0` | Toggles gizmo coordinate space between **Global** and **Local**. |
 | | `gizmo.duplicate` | `Shift + LMB Drag` | Clones selected entities in place when dragging a gizmo handle. |
 | **Surveyor Orbit** | `camera.orbit.modifier` | `Alt` | Activates Orbit manipulation when `RMB` fly is not active. |
 | | `camera.orbit.rotate` | `Alt + LMB Drag` | When an object is selected, hides/locks cursor and orbits around the target; does nothing when unselected. |
 | | `camera.orbit.pan` | `Alt + RMB Drag` | Hides/locks cursor; pans camera (using `fallbackPanDistance`) or selected-object pivot across screen plane (`Shift` accelerates). |
 | | *(Wheel / Pinch Dolly)* | `Alt + Scroll` / Pinch | When an object is selected, dollies camera near/far around target (`Shift` accelerates); does nothing when unselected. |
-| | `camera.focus` | `F` (`KeyF`) | Frames the active selection at `defaultFocusDistance` or current distance (only active when an object/prefab is selected). |
-| **Fly / Drone / Walk** | `camera.fly.engage` / `camera.look` | `RMB` (`Mouse2`) / Pointer Lock | Engages Fly mode in **Surveyor** (`RMB` without `Alt`) or rotates camera yaw/pitch while pointer is locked or `RMB` is held (**Drone**/**Walk**). |
-| | `camera.moveForward` | `W` (`KeyW`) | Moves forward. |
-| | `camera.moveBackward` | `S` (`KeyS`) | Moves backward. |
-| | `camera.moveLeft` | `A` (`KeyA`) | Strafes left. |
-| | `camera.moveRight` | `D` (`KeyD`) | Strafes right. |
-| | `camera.moveUp` | `E` (`KeyE`) | Ascends vertically (**Surveyor Fly**) or thrusts along local rotor up-vector (**Drone**). |
-| | `camera.moveDown` | `Q` (`KeyQ`) | Descends vertically (**Surveyor Fly**) or thrusts downward along local rotor up-vector (**Drone**). |
-| | `camera.zoomIn` | `C` (`KeyC`) | Zooms in by narrowing camera FOV (`fovZoomSpeed`); recovers to `defaultFov` on release (held while in **Surveyor Fly**). |
-| | `camera.zoomOut` | `Z` (`KeyZ`) | Zooms out by widening camera FOV (`fovZoomSpeed`); recovers to `defaultFov` on release (held while in **Surveyor Fly**). |
+| | `camera.focus` | `F` | Frames the active selection at `defaultFocusDistance` or current distance (only active when an object/prefab is selected). |
+| **Fly / Drone / Walk** | `camera.fly.engage` / `camera.look` | `RMB` / Pointer Lock | Engages Fly mode in **Surveyor** (`RMB` without `Alt`) or rotates camera yaw/pitch while pointer is locked or `RMB` is held (**Drone**/**Walk**). |
+| | `camera.moveForward` | `W` | Moves forward. |
+| | `camera.moveBackward` | `S` | Moves backward. |
+| | `camera.moveLeft` | `A` | Strafes left. |
+| | `camera.moveRight` | `D` | Strafes right. |
+| | `camera.moveUp` | `E` | Ascends vertically (**Surveyor Fly**) or thrusts along local rotor up-vector (**Drone**). |
+| | `camera.moveDown` | `Q` | Descends vertically (**Surveyor Fly**) or thrusts downward along local rotor up-vector (**Drone**). |
+| | `camera.zoomIn` | `C` | Zooms in by narrowing camera FOV (`fovZoomSpeed`); recovers to `defaultFov` on release (held while in **Surveyor Fly**). |
+| | `camera.zoomOut` | `Z` | Zooms out by widening camera FOV (`fovZoomSpeed`); recovers to `defaultFov` on release (held while in **Surveyor Fly**). |
 | | `camera.jump` | `Space` | Jumps when grounded (**Walk** mode only). |
 | | `camera.sprint` | `Shift` | Applies per-mode `sprintMultiplier` to movement speed (and Surveyor pan/dolly speed) while held. |
 | | `camera.slow` | `Alt` | Applies per-mode `slowMultiplier` to movement speed while held. |
-| **Viewport Tools** | `tool.select` | `LMB` (`Mouse0`) | Raycasts and selects mesh via `selectionTool.js` in **Surveyor** (`Ctrl/Cmd + LMB` for multi-select), or re-locks cursor in **Drone**/**Walk**. |
-| | `tool.measure` | `M` (`KeyM`) | Toggles two-point surface distance tool (`measurementTool.js`). |
-| | `tool.sectionCut` | `X` (`KeyX`) | Toggles interactive clipping plane (`sectionCutTool.js`, **Surveyor** mode only). |
-| | `tool.cancel` | `Esc` (`Escape`) | Releases cursor lock in **Drone**/**Walk**, cancels active drag, or clears selection/target in **Surveyor**. |
-| **UI & Panels** | `ui.pie.panels` | `Tab` (`Tab`) | Opens radial pie menu to toggle **Statistics**, **Gizmo**, **Editor Panel**, **Viewport Toolbar**, and **Settings**. |
-| | `ui.pie.camera` | `` ` `` (`Backquote`) | Opens radial pie menu to switch camera projection (**Perspective** / **Orthographic**). |
-| | `ui.toggleHud` | `H` (`KeyH`) | Toggles Game Mode (hides/shows all HUD panels and viewport guides). |
-| | `ui.toggleContentBrowser` | `Shift + Space` | Toggles Content Browser drawer (forces Surveyor mode on open; closes on viewport LMB/RMB click). |
+| **Viewport Tools** | `tool.select` | `LMB` | Raycasts and selects mesh via `selectionTool.js` in **Surveyor** (`Ctrl/Cmd + LMB` for multi-select), or re-locks cursor in **Drone**/**Walk**. |
+| | `tool.measure` | `M` | Toggles two-point surface distance tool (`measurementTool.js`). |
+| | `tool.sectionCut` | `X` | Toggles interactive clipping plane (`sectionCutTool.js`, **Surveyor** mode only). |
+| | `tool.cancel` | `Esc` | Releases cursor lock in **Drone**/**Walk**, cancels active drag, or clears selection/target in **Surveyor**. |
+| **UI & Panels** | `ui.pie.panels` | `Tab` | Opens radial pie menu to toggle **Statistics**, **Gizmo**, **Editor Panel**, **Viewport Toolbar**, and **Settings**. |
+| | `ui.pie.camera` | `` ` `` | Opens radial pie menu to switch camera projection (**Perspective** / **Orthographic**). |
+| | `ui.toggleHud` | `H` | Toggles Game Mode (hides/shows all HUD panels and viewport guides). |
+| | `ui.toggleContentBrowser` | `Ctrl + Space` | Toggles Content Browser drawer (forces Surveyor mode on open; closes on viewport LMB/RMB click). |
 
 ## Development Progress
 
 ### Application Source Code (`src/`)
-**Overall Progress:** `10 | 40 / 72` (**55.55%**)
+**Overall Progress:** `6 | 48 / 78` (**61.54%**)
 
 | Module | WIP | Done | Total | Progress |
 | :---  | :---: | :---: | :---: | :---: |
-| `src/config/` | 2 | 1 | 3 | **33.33%** |
+| `src/config/` | 0 | 3 | 3 | **100.00%** |
 | `src/engine/` | 0 | 5 | 5 | **100.00%** |
 | `src/pawn/` | 0 | 5 | 5 | **100.00%** |
-| `src/rendering/` | 4 | 4 | 26 | **15.38%** |
-| `src/root/` | 2 | 1 | 3 | **33.33%** |
+| `src/rendering/` | 3 | 5 | 26 | **19.23%** |
+| `src/root/` | 0 | 3 | 3 | **100.00%** |
 | `src/tools/` | 0 | 3 | 5 | **60.00%** |
-| `src/ui/` | 2| 16 | 18 | **88.88%** |
-| `src/utils/` | 0 | 1 | 3 | **33.33%** |
-| `src/world/` | 0 | 3 | 3 | **100.00%** |
+| `src/ui/` | 3 | 18 | 21 | **85.71%** |
+| `src/utils/` | 0 | 2 | 4 | **50.00%** |
+| `src/world/` | 0 | 5 | 5 | **100.00%** |
 
 #### File Implementation & Task Assignment
 | File Path | Assigned NRP | Status |
 | :--- | :---: | :---: |
 | `src/config/cameraSettings.json` | `5025241040` | Done |
-| `src/config/keybinds.json` | `5025241040` | WIP |
-| `src/config/uiSettings.json` | `5025241040` | WIP |
+| `src/config/keybinds.json` | `5025241040` | Done |
+| `src/config/uiSettings.json` | `5025241040` | Done |
 | `src/engine/assetResolver.js` | `5025241040` | Done |
 | `src/engine/engine.js` | `5025241040` | Done |
 | `src/engine/eventBus.js` | `5025241040` | Done |
@@ -389,7 +416,7 @@ All camera controllers, viewport tools, and UI panels query **logical action IDs
 | `src/pawn/controllers/walkController.js` | `5025241040` | Done |
 | `src/pawn/pawnManager.js` | `5025241040` | Done |
 | `src/rendering/lighting/globalIlluminationSystem.js` | `TBD` | Pending |
-| `src/rendering/lighting/lightingRig.js` | `5025241040` | WIP |
+| `src/rendering/lighting/lightingRig.js` | `5025241040` | Done |
 | `src/rendering/lighting/reflectionSystem.js` | `TBD` | Pending |
 | `src/rendering/lighting/skyboxSystem.js` | `TBD` | Pending |
 | `src/rendering/lighting/timeOfDaySystem.js` | `TBD` | Pending |
@@ -415,14 +442,17 @@ All camera controllers, viewport tools, and UI panels query **logical action IDs
 | `src/rendering/renderPipeline.js` | `5025241040` | WIP |
 | `src/rendering/viewportGuides.js` | `5025241040` | Done |
 | `src/root/index.html` | `5025241040` | Done |
-| `src/root/main.js` | `5025241040` | WIP |
-| `src/root/style.css` | `5025241040` | WIP |
+| `src/root/main.js` | `5025241040` | Done |
+| `src/root/style.css` | `5025241040` | Done |
 | `src/tools/measurementTool.js` | `TBD` | Pending |
 | `src/tools/placementTool.js` | `5025241040` | Done |
 | `src/tools/sectionCutTool.js` | `TBD` | Pending |
 | `src/tools/selectionTool.js` | `5025241040` | Done |
 | `src/tools/transformTool.js` | `5025241040` | Done |
 | `src/ui/assetPreviewRenderer.js` | `5025241040` | Done |
+| `src/ui/panels/inspectorSections/lightSection.js` | `5025241040` | Done |
+| `src/ui/panels/inspectorSections/transformSection.js` | `5025241040` | Done |
+| `src/ui/panels/renderSections/depthBufferSection.js` | `5025241040` | Done |
 | `src/ui/panels/renderSections/viewportGuidesSection.js` | `5025241040` | Done |
 | `src/ui/panels/settingSections/appearanceSection.js` | `5025241040` | Done |
 | `src/ui/panels/settingSections/contentBrowserSection.js` | `5025241040` | Done |
@@ -444,6 +474,9 @@ All camera controllers, viewport tools, and UI panels query **logical action IDs
 | `src/utils/disposal.js` | `5025241040` | Done |
 | `src/utils/math.js` | `TBD` | Pending |
 | `src/utils/noise.js` | `TBD` | Pending |
+| `src/utils/numericScrubber.js` | `5025241040` | Done |
+| `src/world/presetLight.js` | `5025241040` | Done |
+| `src/world/presetShape.js` | `5025241040` | Done |
 | `src/world/sceneManager.js` | `5025241040` | Done |
 | `src/world/sceneSerializer.js` | `5025241040` | Done |
 | `src/world/spatialIndex.js` | `5025241040` | Done |

@@ -84,7 +84,7 @@ export class SceneManager {
     this.eventBus.emit('scene:backdropChanged', { color: color.clone(), cssValue: raw });
   }
 
-  addEntity(id, object3D, metadata = {}) {
+  addEntity(id, object3D, metadata = {}, container = null) {
     if (!id || !object3D) {
       throw new Error('SceneManager.addEntity requires an id and Object3D.');
     }
@@ -92,10 +92,14 @@ export class SceneManager {
       this.removeEntity(id);
     }
 
+    const targetContainer =
+      container ??
+      (object3D.isLight && this.lightingGroup ? this.lightingGroup : this.worldGroup);
+
     object3D.userData.entityId = id;
     object3D.userData.entityMeta = { ...metadata };
 
-    this.worldGroup.add(object3D);
+    targetContainer.add(object3D);
     this.entities.set(id, { id, object: object3D, metadata: object3D.userData.entityMeta });
     this.resourceTracker?.track?.(object3D);
 
@@ -168,7 +172,15 @@ export class SceneManager {
       this.batchPool?.removeProxy?.(id);
     }
 
-    this.worldGroup.remove(entry.object);
+    if (entry.object?.target && entry.object.target.parent) {
+      entry.object.target.parent.remove(entry.object.target);
+    }
+
+    if (entry.object?.parent) {
+      entry.object.parent.remove(entry.object);
+    } else {
+      this.worldGroup.remove(entry.object);
+    }
     this.resourceTracker?.release?.(entry.object);
     this.entities.delete(id);
 

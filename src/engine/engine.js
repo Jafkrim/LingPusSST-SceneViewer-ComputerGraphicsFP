@@ -111,11 +111,6 @@ export class Engine {
       if (keybinds) this.saveConfigFile('keybinds.json', keybinds);
     });
 
-    this.eventBus.on('settings:graphicsChanged', (patch = {}) => {
-      const next = deepMerge(this._configs['graphicsSettings.json'] ?? {}, patch);
-      this.saveConfigFile('graphicsSettings.json', next);
-    });
-
     this.eventBus.on('settings:postProcessChanged', (patch = {}) => {
       const next = deepMerge(this._configs['postProcessSettings.json'] ?? {}, patch);
       this.saveConfigFile('postProcessSettings.json', next);

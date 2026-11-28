@@ -1,4 +1,5 @@
 import defaultUiSettings from '@/config/uiSettings.json';
+import { attachUeNumericScrubber } from '@/utils/numericScrubber.js';
 
 export class ViewportToolbarPanel {
   constructor({ eventBus, pawnManager = null, config = defaultUiSettings }) {
@@ -13,8 +14,11 @@ export class ViewportToolbarPanel {
     this._gizmoSpace = config?.gizmo?.space ?? 'global';
     this._projection = config?.cameraOptions?.projection ?? 'perspective';
     this._fov = Number(config?.cameraOptions?.defaultFov ?? 60);
-    this._near = Number(config?.cameraOptions?.defaultNear ?? 0.05);
-    this._far = Number(config?.cameraOptions?.defaultFar ?? 2000);
+    this._reversedZ = Boolean(config?.renderPanel?.reversedZ ?? true);
+    this._near = Number(config?.cameraOptions?.defaultNear ?? 0.3);
+    this._far = this._reversedZ
+      ? Infinity
+      : Number(config?.cameraOptions?.defaultFar ?? 1000);
     this._controllerMode = 'surveyor';
     this._viewMode = Number(config?.viewMode ?? 1);
 
@@ -60,8 +64,15 @@ export class ViewportToolbarPanel {
       this.eventBus.on('camera:lensChanged', ({ fov, near, far, projection } = {}) => {
         if (typeof fov === 'number') this._fov = fov;
         if (typeof near === 'number') this._near = near;
-        if (typeof far === 'number') this._far = far;
+        if (typeof far === 'number' && !Number.isNaN(far)) this._far = far;
         if (projection) this._projection = projection;
+        this._syncState();
+      }),
+      this.eventBus.on('render:reversedZChanged', ({ reversedZ } = {}) => {
+        this._reversedZ = Boolean(reversedZ);
+        if (!this._reversedZ && (!Number.isFinite(this._far) || this._far > 100000)) {
+          this._far = 100000;
+        }
         this._syncState();
       }),
       this.eventBus.on('pawn:modeChanged', ({ mode } = {}) => {
@@ -121,14 +132,16 @@ export class ViewportToolbarPanel {
     }
   }
 
-  _makePillButton(label, title = '', isDropdown = false) {
+  _makePillButton(label, title = '', isDropdown = false, caretRight = false) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = isDropdown
-      ? 'hud-vtb__pill hud-vtb__pill--dropdown'
+      ? `hud-vtb__pill hud-vtb__pill--dropdown${caretRight ? ' hud-vtb__pill--caret-right' : ''}`
       : 'hud-vtb__pill';
     if (isDropdown) {
-      btn.innerHTML = `<span class="hud-vtb__caret">▾</span><span class="hud-vtb__pill-text">${label}</span>`;
+      btn.innerHTML = caretRight
+        ? `<span class="hud-vtb__pill-text">${label}</span><span class="hud-vtb__caret">▾</span>`
+        : `<span class="hud-vtb__caret">▾</span><span class="hud-vtb__pill-text">${label}</span>`;
     } else {
       btn.textContent = label;
     }
@@ -165,11 +178,13 @@ export class ViewportToolbarPanel {
       : 1;
 
     let maxWidth = 0;
-    for (const text of candidateLabels) {
-      if (isDropdown) {
-        probe.innerHTML = `<span class="hud-vtb__caret">▾</span><span class="hud-vtb__pill-text">${text}</span>`;
+    for (const item of candidateLabels) {
+      if (item && typeof item === 'object' && item.html) {
+        probe.innerHTML = item.html;
+      } else if (isDropdown) {
+        probe.innerHTML = `<span class="hud-vtb__caret">▾</span><span class="hud-vtb__pill-text">${item}</span>`;
       } else {
-        probe.textContent = text;
+        probe.textContent = item;
       }
       const w = Number((probe.getBoundingClientRect().width / scaleFactor).toFixed(2));
       if (w > maxWidth) maxWidth = w;
@@ -228,8 +243,14 @@ export class ViewportToolbarPanel {
       gizmoGroup.appendChild(btn);
     }
 
-    // 3. COORDINATE SPACE TOGGLE (Global / Local — tanpa highlight)
-    this._spaceBtn = this._makePillButton('Global', 'Toggle Global / Local Coordinate Space', false);
+    // 3. COORDINATE SPACE TOGGLE (Global / Local — config-driven shortcut)
+    const spaceCfg = tbCfg.spaceToggle ?? {};
+    const spaceShortcut = spaceCfg.shortcut ?? '0';
+    this._spaceBtn = document.createElement('button');
+    this._spaceBtn.type = 'button';
+    this._spaceBtn.className = 'hud-vtb__seg-btn';
+    this._spaceBtn.title = spaceCfg.title ?? `Toggle Global / Local Coordinate Space (${spaceShortcut})`;
+    this._spaceBtn.innerHTML = `<span class="hud-vtb__space-text">${spaceCfg.globalLabel ?? 'Global'}</span><span class="hud-vtb__shortcut">${spaceShortcut}</span>`;
     this._spaceBtn.addEventListener('click', () => {
       this.eventBus.emit('gizmo:toggleSpace');
     });
@@ -285,22 +306,85 @@ export class ViewportToolbarPanel {
     const farLabel = document.createElement('span');
     farLabel.textContent = 'Far Plane';
     const farInput = document.createElement('input');
-    farInput.type = 'number';
+    farInput.type = 'text';
+    farInput.inputMode = 'decimal';
     farInput.className = 'hud-vtb__num-input';
-    farInput.step = '10';
-    farInput.value = String(this._far);
-    farInput.addEventListener('change', () => {
+    farInput.value = Number.isFinite(this._far) ? String(this._far) : 'Infinity';
+    const commitFar = () => {
       const def = Number(camCfg.defaultFar ?? 2000);
       const min = Number(camCfg.minFar ?? 50);
-      const max = Number(camCfg.maxFar ?? 100000);
-      const raw = farInput.value.trim();
-      const parsed = raw === '' ? def : Number(raw);
-      const next = Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : def;
-      farInput.value = String(next);
+      const stdMax = Number(camCfg.maxFar ?? 100000);
+      const raw = farInput.value.trim().toLowerCase();
+
+      let next;
+      if (raw === '') {
+        next = def;
+      } else if (raw === 'inf' || raw === 'infinity' || raw === '∞') {
+        next = this._reversedZ ? Infinity : stdMax;
+      } else {
+        const parsed = Number(raw);
+        if (Number.isNaN(parsed)) {
+          next = this._far;
+        } else {
+          const clampedMin = Math.max(min, parsed);
+          if (this._reversedZ) {
+            next = clampedMin >= 1000000 ? Infinity : clampedMin;
+          } else {
+            next = Math.min(stdMax, clampedMin);
+          }
+        }
+      }
+
+      this._far = next;
+      farInput.value = Number.isFinite(next) ? String(next) : 'Infinity';
       this.eventBus.emit('camera:updateLens', { far: next });
+    };
+    farInput.addEventListener('change', commitFar);
+    farInput.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        commitFar();
+        farInput.blur();
+      } else if (e.key === 'Escape') {
+        farInput.value = Number.isFinite(this._far) ? String(this._far) : 'Infinity';
+        farInput.blur();
+      }
     });
     this._farInput = farInput;
     farRow.append(farLabel, farInput);
+
+    for (const handle of [nearLabel, nearInput]) {
+      attachUeNumericScrubber({
+        handleEl: handle,
+        inputEl: nearInput,
+        getValue: () => this._near,
+        getStep: () => 0.01,
+        getPrecision: () => 3,
+        getMin: () => Number(camCfg.minNear ?? 0.001),
+        getMax: () => Number(camCfg.maxNear ?? 50),
+        setValue: (next) => {
+          nearInput.value = String(next);
+          this.eventBus.emit('camera:updateLens', { near: next });
+        },
+      });
+    }
+
+    for (const handle of [farLabel, farInput]) {
+      attachUeNumericScrubber({
+        handleEl: handle,
+        inputEl: farInput,
+        canDrag: () => Number.isFinite(this._far),
+        getValue: () => (Number.isFinite(this._far) ? this._far : 100000),
+        getStep: () => 10,
+        getPrecision: () => 0,
+        getMin: () => Number(camCfg.minFar ?? 50),
+        getMax: () => (this._reversedZ ? 999999 : Number(camCfg.maxFar ?? 100000)),
+        setValue: (next) => {
+          farInput.value = String(next);
+          this.eventBus.emit('camera:updateLens', { far: next });
+        },
+      });
+    }
 
     camMenu.append(projRow, nearRow, farRow);
     this._menus.set('camera', camMenu);
@@ -357,7 +441,114 @@ export class ViewportToolbarPanel {
     this._menus.set('view', viewMenu);
     viewWrap.append(this._viewDropBtn, viewMenu);
 
-    this.el.append(fileWrap, gizmoGroup, this._spaceBtn, camWrap, ctrlWrap, viewWrap);
+    // 7. RIGHT-ALIGNED PRESET DROPDOWNS (Preset Light, Preset Shape — config-driven)
+    const rightGroup = document.createElement('div');
+    rightGroup.className = 'hud-vtb__right-group';
+
+    for (const presetCfg of tbCfg.presetMenus ?? []) {
+      const wrap = document.createElement('div');
+      wrap.className = 'hud-vtb__dropdown hud-vtb__dropdown--right';
+
+      const btn = this._makePillButton(
+        presetCfg.label,
+        presetCfg.title ?? presetCfg.label,
+        true,
+        Boolean(presetCfg.caretRight)
+      );
+      btn.addEventListener('click', () => this._toggleMenu(presetCfg.id));
+
+      const menu = document.createElement('div');
+      menu.className = `hud-vtb__menu${presetCfg.alignRight ? ' hud-vtb__menu--right' : ''}`;
+      menu.style.display = 'none';
+
+      for (const item of presetCfg.items ?? []) {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'hud-vtb__menu-item';
+        row.innerHTML = `<span>${item.label}</span>`;
+
+        let dragStarted = false;
+        let pointerActive = false;
+        let startX = 0;
+        let startY = 0;
+
+        const onWindowMove = (moveEvt) => {
+          if (!pointerActive) return;
+          if (!dragStarted) {
+            const dist = Math.hypot(moveEvt.clientX - startX, moveEvt.clientY - startY);
+            if (dist < 5) return;
+            dragStarted = true;
+            this._closeMenus();
+            this.eventBus.emit('content:dragStart', {
+              item: {
+                category: presetCfg.id,
+                presetType: item.type,
+                label: item.label,
+              },
+              clientX: moveEvt.clientX,
+              clientY: moveEvt.clientY,
+            });
+          } else {
+            this.eventBus.emit('content:dragMove', {
+              clientX: moveEvt.clientX,
+              clientY: moveEvt.clientY,
+            });
+          }
+        };
+
+        const cleanupDrag = (upEvt, cancelled = false) => {
+          if (!pointerActive) return;
+          pointerActive = false;
+          window.removeEventListener('pointermove', onWindowMove, true);
+          window.removeEventListener('pointerup', onWindowUp, true);
+          window.removeEventListener('pointercancel', onWindowCancel, true);
+
+          if (dragStarted) {
+            this.eventBus.emit('content:dragEnd', {
+              clientX: upEvt?.clientX ?? startX,
+              clientY: upEvt?.clientY ?? startY,
+              cancelled,
+            });
+          }
+        };
+
+        const onWindowUp = (upEvt) => cleanupDrag(upEvt, false);
+        const onWindowCancel = (cancelEvt) => cleanupDrag(cancelEvt, true);
+
+        row.addEventListener('pointerdown', (downEvt) => {
+          if (downEvt.button !== 0) return;
+          downEvt.stopPropagation();
+          pointerActive = true;
+          dragStarted = false;
+          startX = downEvt.clientX;
+          startY = downEvt.clientY;
+          window.addEventListener('pointermove', onWindowMove, true);
+          window.addEventListener('pointerup', onWindowUp, true);
+          window.addEventListener('pointercancel', onWindowCancel, true);
+        });
+
+        row.addEventListener('click', (clickEvt) => {
+          clickEvt.stopPropagation();
+          if (dragStarted) {
+            dragStarted = false;
+            return;
+          }
+          this._closeMenus();
+          this.eventBus.emit(presetCfg.event, {
+            type: item.type,
+            label: item.label,
+          });
+        });
+
+        menu.appendChild(row);
+      }
+
+      this._menus.set(presetCfg.id, menu);
+      wrap.append(btn, menu);
+      rightGroup.appendChild(wrap);
+    }
+
+    this.el.append(fileWrap, gizmoGroup, this._spaceBtn, camWrap, ctrlWrap, viewWrap, rightGroup);
 
     this.syncAdaptiveWidths();
     this._syncState();
@@ -365,7 +556,20 @@ export class ViewportToolbarPanel {
 
   syncAdaptiveWidths() {
     const tbCfg = this._getToolbarCfg();
-    this._setAdaptiveButtonWidth(this._spaceBtn, ['Global', 'Local'], false);
+    const spaceCfg = tbCfg.spaceToggle ?? {};
+    const spaceShortcut = spaceCfg.shortcut ?? '0';
+    this._setAdaptiveButtonWidth(
+      this._spaceBtn,
+      [
+        {
+          html: `<span class="hud-vtb__space-text">${spaceCfg.globalLabel ?? 'Global'}</span><span class="hud-vtb__shortcut">${spaceShortcut}</span>`,
+        },
+        {
+          html: `<span class="hud-vtb__space-text">${spaceCfg.localLabel ?? 'Local'}</span><span class="hud-vtb__shortcut">${spaceShortcut}</span>`,
+        },
+      ],
+      false
+    );
     this._setAdaptiveButtonWidth(this._cameraDropBtn, ['Perspective', 'Orthogonal'], true);
     this._setAdaptiveButtonWidth(this._projToggleBtn, ['Perspective', 'Orthogonal'], false);
     this._setAdaptiveButtonWidth(
@@ -393,7 +597,17 @@ export class ViewportToolbarPanel {
     }
 
     if (this._spaceBtn) {
-      this._spaceBtn.textContent = this._gizmoSpace === 'local' ? 'Local' : 'Global';
+      const spaceCfg = tbCfg.spaceToggle ?? {};
+      const labelEl = this._spaceBtn.querySelector('.hud-vtb__space-text');
+      const nextText =
+        this._gizmoSpace === 'local'
+          ? (spaceCfg.localLabel ?? 'Local')
+          : (spaceCfg.globalLabel ?? 'Global');
+      if (labelEl) {
+        labelEl.textContent = nextText;
+      } else {
+        this._spaceBtn.textContent = nextText;
+      }
       this._spaceBtn.classList.remove('is-active');
     }
 
@@ -411,7 +625,7 @@ export class ViewportToolbarPanel {
       this._nearInput.value = String(this._near);
     }
     if (this._farInput && document.activeElement !== this._farInput) {
-      this._farInput.value = String(this._far);
+      this._farInput.value = Number.isFinite(this._far) ? String(this._far) : 'Infinity';
     }
 
     const activeCtrl = (tbCfg.controllerModes ?? []).find((c) => c.id === this._controllerMode);

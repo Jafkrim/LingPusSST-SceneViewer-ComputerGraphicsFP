@@ -101,7 +101,8 @@ export class EditorPanel {
     const onPointerMove = (e) => {
       if (!dragging) return;
       const scale = this._getUiScale();
-      const deltaLogical = (e.clientY - startY) / scale;
+      const bz = Math.min(5, Math.max(0.25, window.devicePixelRatio || 1));
+      const deltaLogical = ((e.clientY - startY) * bz) / scale;
       const panelLogicalHeight = this.el.getBoundingClientRect().height / scale;
       const maxAllowed = Math.min(
         this.hierarchyMaxHeightPx,

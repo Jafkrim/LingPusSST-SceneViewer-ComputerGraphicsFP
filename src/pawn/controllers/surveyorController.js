@@ -124,6 +124,10 @@ export class SurveyorController extends BaseController {
           action === a.orbitRotate ||
           action === a.orbitPan
         ) {
+          if (action === a.orbitRotate && this._selectedObjects.length > 0) {
+            const pivot = this._resolveSelectionCentroid();
+            if (pivot) this.setTarget(pivot);
+          }
           this._syncCursorAndLock();
         } else if (action === a.focus && this.target) {
           this._focusTarget();
@@ -301,7 +305,7 @@ export class SurveyorController extends BaseController {
       .addScaledVector(up, moveY * scale);
 
     this.camera.position.add(delta);
-    if (this.target) {
+    if (this.target && this._selectedObjects.length === 0) {
       this.target.add(delta);
     }
   }

@@ -109,8 +109,16 @@ export class SettingsPanel {
     this.el.style.display = 'none';
     this._applyModalMetrics(panelCfg);
 
-    for (const evtName of ['pointerdown', 'mousedown', 'wheel']) {
-      this.el.addEventListener(evtName, (e) => e.stopPropagation());
+    for (const evtName of ['pointerdown', 'mousedown', 'click', 'wheel']) {
+      this.el.addEventListener(evtName, (e) => {
+        if (evtName === 'click' && e.target instanceof HTMLElement && e.target.closest('select')) {
+          e.stopPropagation();
+          return;
+        }
+        if (evtName !== 'click') {
+          e.stopPropagation();
+        }
+      });
     }
 
     const isEditableTarget = (target) =>

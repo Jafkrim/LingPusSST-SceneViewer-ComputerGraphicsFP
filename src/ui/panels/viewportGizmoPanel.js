@@ -67,10 +67,10 @@ export class ViewportGizmoPanel {
 
     const cfg = this._getGizmoConfig();
     const scale = this._getUiScale();
-    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const dpr = 1;
 
     const sizeLogical = Math.round(Number(cfg.sizePx ?? 84) * scale);
-    const targetPx = Math.max(1, Math.round(sizeLogical * dpr));
+    const targetPx = Math.max(1, sizeLogical);
 
     if (
       this.canvas.width !== targetPx ||

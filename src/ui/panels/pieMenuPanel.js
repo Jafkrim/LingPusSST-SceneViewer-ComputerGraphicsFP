@@ -87,15 +87,16 @@ export class PieMenuPanel {
     this._itemEls = new Map();
 
     this._onWindowPointerMove = (e) => {
-      this._lastPointerX = e.clientX;
-      this._lastPointerY = e.clientY;
+      const bz = Math.min(5, Math.max(0.25, window.devicePixelRatio || 1));
+      this._lastPointerX = e.clientX * bz;
+      this._lastPointerY = e.clientY * bz;
       this._hasPointer = true;
       if (this._virtualCursorEl.style.display !== 'none') {
         this._virtualCursorEl.style.display = 'none';
       }
       if (this.visible && !this._closing) {
         this._armedForSelection = true;
-        this._updateSelectionFromPointer(e.clientX, e.clientY);
+        this._updateSelectionFromPointer(this._lastPointerX, this._lastPointerY);
       }
     };
 
@@ -161,6 +162,23 @@ export class PieMenuPanel {
     };
   }
 
+  _getBrowserZoom() {
+    return Math.min(5, Math.max(0.25, window.devicePixelRatio || 1));
+  }
+
+  _getHudRect(el) {
+    const r = el.getBoundingClientRect();
+    const bz = this._getBrowserZoom();
+    return {
+      left: r.left * bz,
+      top: r.top * bz,
+      right: r.right * bz,
+      bottom: r.bottom * bz,
+      width: r.width * bz,
+      height: r.height * bz,
+    };
+  }
+
   _getUiScale() {
     const cssScale = Number.parseFloat(
       getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')
@@ -171,30 +189,31 @@ export class PieMenuPanel {
 
   _getVisibleViewportRect() {
     const scale = this._getUiScale();
+    const bz = this._getBrowserZoom();
     let top = 0;
-    let right = window.innerWidth;
-    let bottom = window.innerHeight;
+    let right = window.innerWidth * bz;
+    let bottom = window.innerHeight * bz;
 
     if (this.viewportToolbarPanel?.visible && this.viewportToolbarPanel?.el) {
-      const rect = this.viewportToolbarPanel.el.getBoundingClientRect();
+      const rect = this._getHudRect(this.viewportToolbarPanel.el);
       top = rect.height > 0 ? Math.max(top, rect.bottom) : Number(this.config.viewportToolbar?.heightPx ?? 32) * scale;
     }
 
     if (this.editorPanel?.visible && this.editorPanel?.el) {
-      const rect = this.editorPanel.el.getBoundingClientRect();
+      const rect = this._getHudRect(this.editorPanel.el);
       right = rect.width > 0 ? Math.min(right, rect.left) : right - Number(this.config.editorPanel?.widthPx ?? 300) * scale;
     }
 
     if (this.contentBrowserPanel?.visible && this.contentBrowserPanel?.el) {
-      const rect = this.contentBrowserPanel.el.getBoundingClientRect();
+      const rect = this._getHudRect(this.contentBrowserPanel.el);
       bottom = rect.height > 0 ? Math.min(bottom, rect.top) : bottom - 270 * scale;
     }
 
     return {
       left: 0,
       top,
-      right: Math.max(200, right),
-      bottom: Math.max(top + 200, bottom),
+      right: Math.max(200 * scale, right),
+      bottom: Math.max(top + 200 * scale, bottom),
     };
   }
 
@@ -220,7 +239,7 @@ export class PieMenuPanel {
     let halfW = 58 * scale;
     let halfH = 18 * scale;
     for (const btn of this._itemEls.values()) {
-      const rect = btn.getBoundingClientRect();
+      const rect = this._getHudRect(btn);
       if (rect.width > 0) halfW = Math.max(halfW, rect.width * 0.5);
       if (rect.height > 0) halfH = Math.max(halfH, rect.height * 0.5);
     }
@@ -292,7 +311,7 @@ export class PieMenuPanel {
       minY <= maxY ? Math.min(maxY, Math.max(minY, rawY)) : (bounds.top + bounds.bottom) * 0.5;
 
     if (this.statsPanel?.visible && this.statsPanel?.el) {
-      const sRect = this.statsPanel.el.getBoundingClientRect();
+      const sRect = this._getHudRect(this.statsPanel.el);
       if (sRect.width > 0 && sRect.height > 0) {
         const pieLeft = cx - totalHalfW;
         const pieTop = cy - totalHalfH;
@@ -313,7 +332,7 @@ export class PieMenuPanel {
     }
 
     if (this.viewportGizmoPanel?.visible && this.viewportGizmoPanel?.el) {
-      const gRect = this.viewportGizmoPanel.el.getBoundingClientRect();
+      const gRect = this._getHudRect(this.viewportGizmoPanel.el);
       if (gRect.width > 0 && gRect.height > 0) {
         const pieRight = cx + totalHalfW;
         const pieTop = cy - totalHalfH;

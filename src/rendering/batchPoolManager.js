@@ -21,7 +21,7 @@ THREE.BatchedMesh.prototype.raycast = function batchedBvhRaycast(raycaster, inte
     const geo = this.getGeometryRangeAt ? null : this._geometryInfo?.[geoId]?.geometry;
     // Fallback to native raycast if Three.js internal layout differs
     if (!geo || !geo.boundsTree) {
-      defaultBatchedRaycast.call(this, raycaster, intersects);
+      THREE.Mesh.prototype.raycast.call(this, raycaster, intersects);
       return;
     }
 
@@ -45,7 +45,7 @@ THREE.BatchedMesh.prototype.raycast = function batchedBvhRaycast(raycaster, inte
 };
 
 function normalizeGeometryForBatching(sourceGeo) {
-  const geo = sourceGeo.index ? sourceGeo.toNonIndexed() : sourceGeo.clone();
+  const geo = sourceGeo.clone();
   if (!geo.attributes.normal) {
     geo.computeVertexNormals();
   }
@@ -57,10 +57,20 @@ function getMaterialSignature(material) {
   if (!mat) return 'default';
   return [
     mat.type,
-    mat.uuid,
+    mat.color ? mat.color.getHexString() : '',
+    mat.emissive ? mat.emissive.getHexString() : '',
+    mat.roughness ?? '',
+    mat.metalness ?? '',
+    mat.opacity ?? 1,
     mat.transparent ? '1' : '0',
     mat.alphaTest ?? 0,
     mat.side ?? THREE.FrontSide,
+    mat.map?.uuid ?? '',
+    mat.normalMap?.uuid ?? '',
+    mat.roughnessMap?.uuid ?? '',
+    mat.metalnessMap?.uuid ?? '',
+    mat.emissiveMap?.uuid ?? '',
+    mat.aoMap?.uuid ?? '',
   ].join(':');
 }
 
@@ -92,6 +102,11 @@ function extractMergedMaterialBuckets(rootScene) {
 
       let partGeo = normalizeGeometryForBatching(node.geometry);
       if (grp.count !== Infinity) {
+        if (partGeo.index) {
+          const nonIdx = partGeo.toNonIndexed();
+          partGeo.dispose();
+          partGeo = nonIdx;
+        }
         const pos = partGeo.attributes.position;
         const end = Math.min(pos.count, grp.start + grp.count);
         for (const attrName of Object.keys(partGeo.attributes)) {
@@ -147,6 +162,18 @@ function extractMergedMaterialBuckets(rootScene) {
       for (const key of Object.keys(g.attributes)) {
         if (!commonAttrs.has(key)) {
           g.deleteAttribute(key);
+        }
+      }
+    }
+
+    const anyIndexed = bucket.geometries.some((g) => Boolean(g.index));
+    const allIndexed = bucket.geometries.every((g) => Boolean(g.index));
+    if (anyIndexed && !allIndexed) {
+      for (let i = 0; i < bucket.geometries.length; i += 1) {
+        if (bucket.geometries[i].index) {
+          const nonIdx = bucket.geometries[i].toNonIndexed();
+          bucket.geometries[i].dispose();
+          bucket.geometries[i] = nonIdx;
         }
       }
     }
@@ -220,8 +247,8 @@ export class BatchPoolManager {
         part.indexCount,
         part.material
       );
-      batchedMesh.castShadow = part.castShadow;
-      batchedMesh.receiveShadow = part.receiveShadow;
+      batchedMesh.castShadow = part.indexCount / 3 < 50000;
+      batchedMesh.receiveShadow = true;
       batchedMesh.perObjectFrustumCulled = true;
       batchedMesh.sortObjects = false;
       batchedMesh.frustumCulled = false;
@@ -256,8 +283,8 @@ export class BatchPoolManager {
       batchEntry.indexCount,
       oldMesh.material
     );
-    newMesh.castShadow = oldMesh.castShadow;
-    newMesh.receiveShadow = oldMesh.receiveShadow;
+    newMesh.castShadow = true;
+    newMesh.receiveShadow = true;
     newMesh.perObjectFrustumCulled = true;
     newMesh.sortObjects = false;
     newMesh.frustumCulled = false;
@@ -372,7 +399,7 @@ export class BatchPoolManager {
   }
 
   syncTransforms() {
-    if (this._proxies.size === 0) return;
+    if (this._proxies.size === 0 || !this._dirtyTransforms) return;
 
     for (const [entityId, { proxy, slots }] of this._proxies.entries()) {
       proxy.updateWorldMatrix(true, false);

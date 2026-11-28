@@ -90,6 +90,10 @@ export class RenderPipeline {
     this.renderer.shadowMap.type =
       SHADOW_TYPE_MAP[config.shadowType ?? 'pcfSoft'] ?? THREE.PCFShadowMap;
 
+    this._supportsReversedZ = Boolean(this.renderer.extensions?.has?.('EXT_clip_control'));
+    this._reversedZ = false;
+    this.setReversedZ(Boolean(config.reversedZ ?? true));
+
     this.composer = null;
     this._styles = new Map();
     this._activeStyle = null;
@@ -138,6 +142,9 @@ export class RenderPipeline {
         this.renderer.shadowMap.type = SHADOW_TYPE_MAP[settings.shadowType];
         this.renderer.shadowMap.needsUpdate = true;
       }
+      if (typeof settings.reversedZ === 'boolean') {
+        this.setReversedZ(settings.reversedZ);
+      }
     });
 
     this.eventBus.on('render:setStyle', ({ id } = {}) => {
@@ -156,6 +163,50 @@ export class RenderPipeline {
       const nextOutline = readSelectionOutlineStyle();
       this._outlineMaterial.uniforms.uOutlineColor.value.copy(nextOutline.color);
       this._outlineMaterial.uniforms.uThickness.value = nextOutline.width;
+    });
+  }
+
+  setReversedZ(enabled) {
+    const next = Boolean(enabled) && this._supportsReversedZ;
+    if (this._reversedZ === next && this.renderer.capabilities.reverseDepthBuffer === next) {
+      return;
+    }
+    this._reversedZ = next;
+    this.renderer.capabilities.reverseDepthBuffer = next;
+
+    const gl = this.renderer.getContext();
+    const clipExt = this.renderer.extensions?.get?.('EXT_clip_control');
+    if (clipExt && gl) {
+      clipExt.clipControlEXT(
+        clipExt.LOWER_LEFT_EXT,
+        next ? clipExt.ZERO_TO_ONE_EXT : clipExt.NEGATIVE_ONE_TO_ONE_EXT
+      );
+    }
+
+    const depthBuf = this.renderer.state.buffers.depth;
+    depthBuf.setReversed(next);
+    if (!next) {
+      depthBuf.setFunc(THREE.LessEqualDepth);
+      depthBuf.setClear(1);
+      if (gl) {
+        gl.depthFunc(gl.LEQUAL);
+        gl.clearDepth(1.0);
+      }
+    }
+    this.renderer.state.reset();
+
+    this.camera?.updateProjectionMatrix?.();
+
+    this.scene.traverse((obj) => {
+      const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+      for (const mat of mats) {
+        mat.needsUpdate = true;
+      }
+    });
+
+    this.eventBus.emit('render:reversedZChanged', {
+      reversedZ: this._reversedZ,
+      supported: this._supportsReversedZ,
     });
   }
 
@@ -182,17 +233,22 @@ export class RenderPipeline {
     this.eventBus.emit('render:styleChanged', { id, label: next.label });
   }
 
-  resize(width, height, pixelRatio = 1) {
-    this.renderer.setPixelRatio(pixelRatio);
-    this.renderer.setSize(width, height, false);
-    this.composer?.setSize?.(width, height);
+  resize(width, height, _pixelRatio = 1) {
+    const dpr = window.devicePixelRatio || 1;
+    const cssW = this.canvas?.clientWidth > 0 ? this.canvas.clientWidth : width;
+    const cssH = this.canvas?.clientHeight > 0 ? this.canvas.clientHeight : height;
 
-    const rtW = Math.max(1, Math.round(width * pixelRatio));
-    const rtH = Math.max(1, Math.round(height * pixelRatio));
-    this._maskTarget.setSize(rtW, rtH);
-    this._outlineMaterial.uniforms.uTexelSize.value.set(1 / rtW, 1 / rtH);
+    const physW = Math.max(1, Math.round(cssW * dpr));
+    const physH = Math.max(1, Math.round(cssH * dpr));
 
-    this._activeStyle?.resize?.(width, height, pixelRatio);
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(physW, physH, false);
+    this.composer?.setSize?.(physW, physH);
+
+    this._maskTarget.setSize(physW, physH);
+    this._outlineMaterial.uniforms.uTexelSize.value.set(1 / physW, 1 / physH);
+
+    this._activeStyle?.resize?.(physW, physH, 1);
   }
 
   _renderSelectionOutline() {

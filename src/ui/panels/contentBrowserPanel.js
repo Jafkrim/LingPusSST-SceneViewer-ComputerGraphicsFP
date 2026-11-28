@@ -278,6 +278,7 @@ export class ContentBrowserPanel {
       if (!moved && Math.hypot(dx, dy) < 4) return;
       moved = true;
 
+      const bz = Math.min(5, Math.max(0.25, window.devicePixelRatio || 1));
       const gridRect = this._gridEl.getBoundingClientRect();
       const selLeft = Math.min(startClientX, e.clientX);
       const selTop = Math.min(startClientY, e.clientY);
@@ -290,10 +291,10 @@ export class ContentBrowserPanel {
       const clampedBottom = Math.min(gridRect.bottom, selBottom);
 
       this._marqueeEl.style.display = 'block';
-      this._marqueeEl.style.left = `${clampedLeft - gridRect.left + this._gridEl.scrollLeft}px`;
-      this._marqueeEl.style.top = `${clampedTop - gridRect.top + this._gridEl.scrollTop}px`;
-      this._marqueeEl.style.width = `${Math.max(0, clampedRight - clampedLeft)}px`;
-      this._marqueeEl.style.height = `${Math.max(0, clampedBottom - clampedTop)}px`;
+      this._marqueeEl.style.left = `${(clampedLeft - gridRect.left) * bz + this._gridEl.scrollLeft}px`;
+      this._marqueeEl.style.top = `${(clampedTop - gridRect.top) * bz + this._gridEl.scrollTop}px`;
+      this._marqueeEl.style.width = `${Math.max(0, (clampedRight - clampedLeft) * bz)}px`;
+      this._marqueeEl.style.height = `${Math.max(0, (clampedBottom - clampedTop) * bz)}px`;
 
       const boxRect = {
         left: clampedLeft,
@@ -954,6 +955,40 @@ export class ContentBrowserPanel {
     if (prev !== this.visible) {
       this.eventBus?.emit?.('ui:contentBrowserVisibilityChanged', { visible: this.visible });
     }
+  }
+
+  resetToDefault() {
+    const def = defaultUiSettings.contentBrowser ?? {};
+    this.hierarchyVisible = Boolean(def.hierarchyVisible ?? true);
+    this.filtersVisible = Boolean(def.filtersVisible ?? true);
+    this._activeFilters = new Set(
+      Array.isArray(def.activeFilters) ? def.activeFilters : this.categories.map((c) => c.id)
+    );
+    this._expandedNodes = new Set(Array.isArray(def.expandedNodes) ? def.expandedNodes : ['']);
+    this._currentPath = '';
+    this._selectedKeys.clear();
+    this._lastAnchorKey = null;
+    this._committedQuery = '';
+    if (this._searchInput) {
+      this._searchInput.value = '';
+    }
+    if (this._searchClearBtn) {
+      this._searchClearBtn.style.display = 'none';
+    }
+    this._history = [''];
+    this._historyIndex = 0;
+
+    this.config.contentBrowser = {
+      ...this.config.contentBrowser,
+      hierarchyVisible: this.hierarchyVisible,
+      filtersVisible: this.filtersVisible,
+      activeFilters: [...this._activeFilters],
+      expandedNodes: [...this._expandedNodes],
+    };
+
+    this._syncPaneVisibility();
+    this._renderAll();
+    this._emitConfigChanged();
   }
 
   toggle() {

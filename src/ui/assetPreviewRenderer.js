@@ -48,8 +48,7 @@ export class AssetPreviewRenderer {
   }
 
   _computeTargetDimensions() {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const scaled = Math.round(this.baseResolution * this.uiScale * dpr);
+    const scaled = Math.round(this.baseResolution * this.uiScale);
     const width = Math.min(384, Math.max(72, Math.round(scaled / 8) * 8));
     return {
       width,

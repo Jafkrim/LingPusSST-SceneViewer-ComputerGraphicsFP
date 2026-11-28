@@ -380,6 +380,10 @@ export class TransformTool {
       }
 
       for (const item of st.items) {
+        if (item.target?.isLight) {
+          item.target.scale.set(1, 1, 1);
+          continue;
+        }
         item.target.scale.copy(item.startScale).multiply(multVec);
         if (st.items.length > 1) {
           const scaledOffset = item.offsetFromOrigin.clone().multiply(multVec);

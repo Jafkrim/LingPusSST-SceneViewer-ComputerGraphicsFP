@@ -116,12 +116,20 @@ export class UIManager {
 
     this.uiConfig = mergeUiConfig(structuredClone(defaultUiSettings), config.ui ?? {});
     this.uiConfig.panels = { ...defaultUiSettings.panels };
+    this.uiConfig.viewportGuides = { ...defaultUiSettings.viewportGuides };
+    this.uiConfig.contentBrowser = {
+      ...this.uiConfig.contentBrowser,
+      hierarchyVisible: Boolean(defaultUiSettings.contentBrowser?.hierarchyVisible ?? true),
+      filtersVisible: Boolean(defaultUiSettings.contentBrowser?.filtersVisible ?? true),
+      activeFilters: [...(defaultUiSettings.contentBrowser?.activeFilters ?? [])],
+    };
     this.uiConfig.editorPanel = {
       ...this.uiConfig.editorPanel,
       activeTab: defaultUiSettings.editorPanel.activeTab,
     };
 
-    this.viewMode = this.uiConfig.viewMode;
+    this.viewMode = defaultUiSettings.viewMode ?? 1;
+    this.uiConfig.viewMode = this.viewMode;
     this.hudHidden = Boolean(this.uiConfig.hudHidden);
 
     this.actions = {
@@ -142,6 +150,18 @@ export class UIManager {
     this.container = document.createElement('div');
     this.container.className = 'hud-overlay';
     this.root.appendChild(this.container);
+
+    this._onHudReleaseFocus = (e) => {
+      if (e.pointerType && e.pointerType !== 'mouse' && e.pointerType !== 'pen' && e.pointerType !== 'touch') {
+        return;
+      }
+      const target = e.target?.closest?.('button, input[type="checkbox"], input[type="range"]');
+      if (target && typeof target.blur === 'function') {
+        requestAnimationFrame(() => target.blur());
+      }
+    };
+    this.container.addEventListener('pointerup', this._onHudReleaseFocus, true);
+    this.container.addEventListener('click', this._onHudReleaseFocus, true);
 
     this.settingsPanel = new SettingsPanel({
       eventBus: this.eventBus,
@@ -390,7 +410,7 @@ export class UIManager {
         : (Number(this.uiConfig.uiScale?.value ?? 100) || 100) / 100;
     const browserZoom = Math.min(5, Math.max(0.25, window.devicePixelRatio || 1));
     document.documentElement.style.setProperty('--browser-zoom', String(browserZoom));
-    return userScale / browserZoom;
+    return userScale;
   }
 
   _syncDockOffsets(
@@ -560,11 +580,19 @@ export class UIManager {
   _applyUiConfig(incoming) {
     const merged = mergeUiConfig(this.uiConfig, incoming);
     merged.panels = { ...defaultUiSettings.panels };
+    merged.viewportGuides = { ...defaultUiSettings.viewportGuides };
+    merged.contentBrowser = {
+      ...merged.contentBrowser,
+      hierarchyVisible: Boolean(defaultUiSettings.contentBrowser?.hierarchyVisible ?? true),
+      filtersVisible: Boolean(defaultUiSettings.contentBrowser?.filtersVisible ?? true),
+      activeFilters: [...(defaultUiSettings.contentBrowser?.activeFilters ?? [])],
+    };
     merged.editorPanel = {
       ...merged.editorPanel,
       activeTab: defaultUiSettings.editorPanel.activeTab,
     };
 
+    merged.viewMode = defaultUiSettings.viewMode ?? 1;
     this.uiConfig = merged;
     this.viewMode = merged.viewMode;
     this.hudHidden = Boolean(merged.hudHidden);
@@ -597,7 +625,7 @@ export class UIManager {
       data: {
         storageKey: this.uiConfig.storageKey,
         theme: this.uiConfig.theme,
-        viewMode: this.viewMode,
+        viewMode: defaultUiSettings.viewMode ?? 1,
         hudHidden: this.hudHidden,
         uiScale: { ...this.uiConfig.uiScale },
         animations: { ...this.uiConfig.animations },
@@ -606,10 +634,13 @@ export class UIManager {
         editorPanel: { ...this.uiConfig.editorPanel },
         viewportGizmo: { ...this.uiConfig.viewportGizmo },
         pieMenu: structuredClone(this.uiConfig.pieMenu),
-        viewportGuides: { ...this.uiConfig.viewportGuides },
+        viewportGuides: { ...defaultUiSettings.viewportGuides },
         sceneSave: { ...this.uiConfig.sceneSave },
         contentBrowser: {
           ...this.uiConfig.contentBrowser,
+          hierarchyVisible: Boolean(defaultUiSettings.contentBrowser?.hierarchyVisible ?? true),
+          filtersVisible: Boolean(defaultUiSettings.contentBrowser?.filtersVisible ?? true),
+          activeFilters: [...(defaultUiSettings.contentBrowser?.activeFilters ?? [])],
           scopes: [...(this.uiConfig.contentBrowser?.scopes ?? [])],
           categories: [...(this.uiConfig.contentBrowser?.categories ?? [])],
           expandedNodes: [...(this.uiConfig.contentBrowser?.expandedNodes ?? [])],
@@ -661,6 +692,8 @@ export class UIManager {
     this._panelAnimTimers.clear();
     for (const u of this._unsubs) u?.();
     this._unsubs = [];
+    this.container.removeEventListener('pointerup', this._onHudReleaseFocus, true);
+    this.container.removeEventListener('click', this._onHudReleaseFocus, true);
     this.pieMenuPanel.dispose();
     this.viewportGizmoPanel.dispose();
     this.viewportToolbarPanel.dispose();

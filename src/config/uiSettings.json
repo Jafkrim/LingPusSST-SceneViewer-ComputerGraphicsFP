@@ -80,7 +80,9 @@
     }
   },
   "renderPanel": {
+    "reversedZ": true,
     "collapsedSections": {
+      "Depth Buffer": true,
       "Viewport Guides": true
     }
   },
@@ -95,6 +97,9 @@
     "emptyText": "Select an object to inspect",
     "multipleValueText": "Multiple",
     "transformSectionTitle": "Transform",
+    "collapsedSections": {
+      "Transform": true
+    },
     "fallbackCssVar": "--accent-primary",
     "rows": [
       {
@@ -190,17 +195,23 @@
     "projection": "perspective",
     "defaultFov": 60,
     "minFov": 15,
-    "maxFov": 120,
-    "defaultNear": 0.05,
-    "minNear": 0.001,
-    "maxNear": 50,
-    "defaultFar": 2000,
-    "minFar": 50,
-    "maxFar": 100000,
-    "defaultOrthoSize": 12
+    "maxFov": 110,
+    "defaultNear": 0.3,
+    "minNear": 0.01,
+    "maxNear": 5,
+    "defaultFar": 1000,
+    "minFar": 5.01,
+    "maxFar": 100000
   },
   "viewportToolbar": {
     "heightPx": 32,
+    "spaceToggle": {
+      "globalLabel": "Global",
+      "localLabel": "Local",
+      "shortcut": "0",
+      "title": "Toggle Global / Local Coordinate Space (0)",
+      "action": "gizmo.toggleSpace"
+    },
     "fileItems": [
       {
         "id": "new",
@@ -307,6 +318,68 @@
         "label": "Collision",
         "shortcut": "9",
         "action": "view.mode.6"
+      }
+    ],
+    "presetMenus": [
+      {
+        "id": "presetLight",
+        "label": "Light",
+        "title": "Add Preset Light to Lighting",
+        "event": "scene:spawnPresetLight",
+        "caretRight": true,
+        "alignRight": true,
+        "items": [
+          {
+            "type": "point",
+            "label": "Point Light"
+          },
+          {
+            "type": "spot",
+            "label": "Spot Light"
+          },
+          {
+            "type": "directional",
+            "label": "Directional Light"
+          },
+          {
+            "type": "area",
+            "label": "Area Light"
+          }
+        ]
+      },
+      {
+        "id": "presetShape",
+        "label": "Shape",
+        "title": "Add 1m Preset Shape to World",
+        "event": "scene:spawnPresetShape",
+        "caretRight": true,
+        "alignRight": true,
+        "items": [
+          {
+            "type": "cube",
+            "label": "Cube"
+          },
+          {
+            "type": "sphere",
+            "label": "Sphere"
+          },
+          {
+            "type": "cylinder",
+            "label": "Cylinder"
+          },
+          {
+            "type": "plane",
+            "label": "Plane"
+          },
+          {
+            "type": "cone",
+            "label": "Cone"
+          },
+          {
+            "type": "torus",
+            "label": "Torus"
+          }
+        ]
       }
     ]
   },
@@ -575,15 +648,15 @@
       }
     ],
     "activeFilters": [
-      "folder",
-      "scene",
       "prefab",
       "exr",
       "hdr",
       "glb",
       "gltf",
       "binary",
-      "texture"
+      "texture",
+      "scene",
+      "folder"
     ],
     "previewImages": true,
     "previewResolution": 160,
@@ -596,8 +669,13 @@
       "texture": true
     },
     "hierarchyVisible": true,
-    "filtersVisible": false,
+    "filtersVisible": true,
     "searchMinChars": 1,
-    "expandedNodes": []
+    "expandedNodes": [
+      "",
+      "engineContent/starterPack",
+      "engineContent/starterPack/models",
+      "engineContent"
+    ]
   }
 }

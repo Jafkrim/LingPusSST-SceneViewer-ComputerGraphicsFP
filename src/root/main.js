@@ -19,6 +19,8 @@ import { BatchPoolManager } from '@/rendering/batchPoolManager.js';
 import { SelectionTool } from '@/tools/selectionTool.js';
 import { PlacementTool } from '@/tools/placementTool.js';
 import { TransformTool } from '@/tools/transformTool.js';
+import { createPresetLight } from '@/world/presetLight.js';
+import { createPresetShape } from '@/world/presetShape.js';
 
 const CAMERA_MODE_ACTIONS = Object.freeze({
   'camera.mode.surveyor': 'surveyor',
@@ -112,6 +114,10 @@ function main() {
     eventBus,
     inputManager,
     aspect: engine.width / engine.height,
+    config: {
+      ...(initialCameraSettings?.camera ?? {}),
+      reversedZ: initialUiSettings.renderPanel?.reversedZ ?? true,
+    },
   });
   engine.register('pawnManager', pawnManager, 20);
 
@@ -141,7 +147,7 @@ function main() {
   pawnManager.registerController('walk', walkController);
   pawnManager.setMode('surveyor');
 
-  const lightingRig = new LightingRig({ scene: sceneManager.scene, eventBus });
+  const lightingRig = new LightingRig({ scene: sceneManager.scene, sceneManager, eventBus });
   engine.register('lightingRig', lightingRig, 30);
 
   const viewportGuides = new ViewportGuides({
@@ -214,6 +220,16 @@ function main() {
     config: initialUiSettings,
   });
   engine.register('transformTool', transformTool, 117);
+
+  // Ensure Viewport Guides (all ON) and default camera transform are synced on every refresh
+  viewportGuides.resetToDefault?.();
+  eventBus.emit('viewport:guidesChanged', {
+    grid: true,
+    axisX: true,
+    axisY: true,
+    axisZ: true,
+  });
+  pawnManager.resetToDefault();
 
   eventBus.on('camera:activeCameraChanged', ({ camera: nextCam } = {}) => {
     if (!nextCam) return;
@@ -305,11 +321,41 @@ function main() {
     return allowedModes.includes(pawnManager.activeMode);
   };
 
-  const triggerSceneNew = () => {
-    if (!isSceneActionAllowed()) return;
+  const resetEngineState = () => {
+    selectionTool.clearSelection?.();
     sceneSerializer.newScene();
+    sceneManager.setSceneNameFromFile(initialUiSettings.sceneSave?.defaultFileName ?? 'Untitled');
+    lightingRig.resetToDefault?.();
+    viewportGuides.resetToDefault?.();
+    uiManager.contentBrowserPanel?.resetToDefault?.();
+    pawnManager.resetToDefault();
+
+    // Sync Render panel checkboxes & ViewportGuides (Grid, Axis X, Axis Y, Axis Z -> all ON)
+    const defaultGuides = {
+      grid: true,
+      axisX: true,
+      axisY: true,
+      axisZ: true,
+    };
+    eventBus.emit('viewport:guidesChanged', defaultGuides);
+
+    // Reset Gizmo mode/space & View mode back to defaults
+    eventBus.emit('gizmo:setMode', { mode: initialUiSettings.gizmo?.mode ?? 'none' });
+    if (transformTool?.space === 'local') {
+      eventBus.emit('gizmo:toggleSpace');
+    }
+    eventBus.emit('view:setMode', { mode: 1 });
   };
 
+  const triggerSceneNew = () => {
+    if (!isSceneActionAllowed()) return;
+    const confirmed = window.confirm(
+      'Create a new scene? Any unsaved progress will be lost.'
+    );
+    if (!confirmed) return;
+
+    resetEngineState();
+  };
   const triggerSceneSave = async () => {
     if (!isSceneActionAllowed()) return;
 
@@ -343,6 +389,48 @@ function main() {
 
   eventBus.on('scene:requestLoadFromDisk', triggerSceneLoad);
 
+  let presetCounter = 0;
+  const makeUniqueName = (baseName) => {
+    const existing = new Set();
+    sceneManager.scene.traverse((obj) => {
+      if (obj?.name) existing.add(obj.name);
+    });
+    if (!existing.has(baseName)) return baseName;
+    let idx = 1;
+    while (existing.has(`${baseName}_${idx}`)) idx += 1;
+    return `${baseName}_${idx}`;
+  };
+
+  eventBus.on('scene:spawnPresetLight', ({ type = 'point', label = 'PointLight' } = {}) => {
+    const name = makeUniqueName(label.replace(/\s+/g, ''));
+    const light = createPresetLight(type, { scene: sceneManager.scene, name });
+    if (type !== 'directional') {
+      light.position.set(0, 2.5, 0);
+    }
+    const id = `preset_light_${++presetCounter}_${Date.now()}`;
+    sceneManager.addEntity(
+      id,
+      light,
+      { name, type: light.type, presetCategory: 'BasicLight', presetType: type },
+      lightingRig.group
+    );
+    eventBus.emit('selection:requestSelect', { object: light, additive: false });
+  });
+
+  eventBus.on('scene:spawnPresetShape', ({ type = 'cube', label = 'Cube' } = {}) => {
+    const name = makeUniqueName(label.replace(/\s+/g, ''));
+    const mesh = createPresetShape(type, { name });
+    mesh.position.set(0, type === 'plane' ? 0 : 0.5, 0);
+    const id = `preset_shape_${++presetCounter}_${Date.now()}`;
+    sceneManager.addEntity(
+      id,
+      mesh,
+      { name, type: 'Mesh', presetCategory: 'BasicShape', presetType: type },
+      sceneManager.worldGroup
+    );
+    eventBus.emit('selection:requestSelect', { object: mesh, additive: false });
+  });
+
   eventBus.on('input:action:down', ({ action } = {}) => {
     if (uiManager.settingsPanel?.visible) return;
 
@@ -372,15 +460,6 @@ function main() {
 
     if (action in VIEW_MODE_ACTIONS) {
       eventBus.emit('view:setMode', { mode: VIEW_MODE_ACTIONS[action], action });
-    }
-  });
-
-  eventBus.on('input:action:down', ({ action } = {}) => {
-    if (uiManager.settingsPanel?.visible) return;
-
-    if (action === 'scene.save') {
-      triggerSceneSave();
-      return;
     }
   });
 

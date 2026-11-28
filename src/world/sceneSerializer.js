@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { createPresetLight } from '@/world/presetLight.js';
+import { createPresetShape } from '@/world/presetShape.js';
 
 const SCENE_SCHEMA_VERSION = 1;
 
@@ -20,6 +22,15 @@ function applyTransform(object3D, transform = {}) {
   if (Array.isArray(transform.scale) && transform.scale.length === 3) {
     object3D.scale.fromArray(transform.scale);
   }
+}
+
+function enableShadowsRecursive(root) {
+  root?.traverse?.((obj) => {
+    if (obj.isMesh || obj.isBatchedMesh) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    }
+  });
 }
 
 export class SceneSerializer {
@@ -94,12 +105,27 @@ export class SceneSerializer {
 
     for (const [id, entry] of this.sceneManager.entities.entries()) {
       const { object, metadata } = entry;
+      const lightProps = object?.isLight
+        ? {
+            color: object.color ? `#${object.color.getHexString()}` : undefined,
+            intensity: typeof object.intensity === 'number' ? object.intensity : undefined,
+            distance: typeof object.distance === 'number' ? object.distance : undefined,
+            decay: typeof object.decay === 'number' ? object.decay : undefined,
+            angle: typeof object.angle === 'number' ? object.angle : undefined,
+            penumbra: typeof object.penumbra === 'number' ? object.penumbra : undefined,
+            width: typeof object.width === 'number' ? object.width : undefined,
+            height: typeof object.height === 'number' ? object.height : undefined,
+            castShadow: typeof object.castShadow === 'boolean' ? object.castShadow : undefined,
+          }
+        : undefined;
+
       entities.push({
         id,
         name: object.name || metadata?.name || id,
         logicalPath: metadata?.logicalPath ?? null,
         category: metadata?.category ?? 'models',
         transform: serializeTransform(object),
+        ...(lightProps ? { light: lightProps } : {}),
         metadata: { ...metadata },
       });
     }
@@ -211,6 +237,7 @@ export class SceneSerializer {
       root.name = resolvedName;
       applyTransform(root, options.transform);
       if (!batchedProxy) {
+        enableShadowsRecursive(root);
         this.resourceTracker?.track?.(root, `entity:${id}`);
       }
 
@@ -241,6 +268,7 @@ export class SceneSerializer {
         }
         const childMesh = childGltf.scene.clone(true);
         childMesh.name = child.name ?? 'PrefabPart';
+        enableShadowsRecursive(childMesh);
         applyTransform(childMesh, child.transform);
         group.add(childMesh);
       }
@@ -296,6 +324,121 @@ export class SceneSerializer {
     let spawnedCount = 0;
     for (const item of data.entities ?? []) {
       if (this._sceneOpToken !== opToken) return null;
+
+      const presetCategory = item.metadata?.presetCategory;
+
+      if (presetCategory === 'BasicShape') {
+        const shapeType = item.metadata?.presetType ?? 'cube';
+        const name = item.name ?? item.metadata?.name ?? shapeType;
+        const mesh = createPresetShape(shapeType, { name });
+        mesh.traverse?.((obj) => {
+          if (obj.isMesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+          }
+        });
+        applyTransform(mesh, item.transform);
+
+        const entity = this.sceneManager.addEntity(
+          item.id ?? `preset_shape_${crypto.randomUUID().slice(0, 8)}`,
+          mesh,
+          {
+            name,
+            type: 'Mesh',
+            presetCategory: 'BasicShape',
+            presetType: shapeType,
+            ...(item.metadata ?? {}),
+          },
+          this.sceneManager.worldGroup
+        );
+        if (entity) spawnedCount += 1;
+        continue;
+      }
+
+      if (presetCategory === 'BasicLight') {
+        const lightType = item.metadata?.presetType ?? 'point';
+        const name = item.name ?? item.metadata?.name ?? lightType;
+        const savedLight = item.light ?? item.metadata?.light ?? {};
+        const light = createPresetLight(lightType, {
+          scene: this.sceneManager.scene,
+          color: savedLight.color ?? 0xffffff,
+          intensity:
+            typeof savedLight.intensity === 'number' && Number.isFinite(savedLight.intensity)
+              ? savedLight.intensity
+              : null,
+          name,
+        });
+        applyTransform(light, item.transform);
+
+        if (
+          typeof savedLight.distance === 'number' &&
+          Number.isFinite(savedLight.distance) &&
+          'distance' in light
+        ) {
+          light.distance = savedLight.distance;
+        }
+        if (
+          typeof savedLight.decay === 'number' &&
+          Number.isFinite(savedLight.decay) &&
+          'decay' in light
+        ) {
+          light.decay = savedLight.decay;
+        }
+        if (
+          typeof savedLight.angle === 'number' &&
+          Number.isFinite(savedLight.angle) &&
+          'angle' in light
+        ) {
+          light.angle = savedLight.angle;
+        }
+        if (
+          typeof savedLight.penumbra === 'number' &&
+          Number.isFinite(savedLight.penumbra) &&
+          'penumbra' in light
+        ) {
+          light.penumbra = savedLight.penumbra;
+        }
+        if (
+          typeof savedLight.width === 'number' &&
+          Number.isFinite(savedLight.width) &&
+          'width' in light
+        ) {
+          light.width = savedLight.width;
+        }
+        if (
+          typeof savedLight.height === 'number' &&
+          Number.isFinite(savedLight.height) &&
+          'height' in light
+        ) {
+          light.height = savedLight.height;
+        }
+        if (typeof savedLight.castShadow === 'boolean' && !light.isRectAreaLight) {
+          light.castShadow = savedLight.castShadow;
+        }
+
+        light.onBeforeRender?.();
+
+        const lightingParent =
+          this.sceneManager.lightingGroup ??
+          this.sceneManager.scene.getObjectByName('Lighting') ??
+          undefined;
+
+        const entity = this.sceneManager.addEntity(
+          item.id ?? `preset_light_${crypto.randomUUID().slice(0, 8)}`,
+          light,
+          {
+            name,
+            type: light.type,
+            presetCategory: 'BasicLight',
+            presetType: lightType,
+            ...(item.metadata ?? {}),
+          },
+          lightingParent
+        );
+        if (entity) spawnedCount += 1;
+        continue;
+      }
+
       if (!item.logicalPath) continue;
 
       const spawned = await this.spawnEntityFromAsset(item.logicalPath, {

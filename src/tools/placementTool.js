@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import defaultUiSettings from '@/config/uiSettings.json';
+import { createPresetLight, syncLightTransform } from '@/world/presetLight.js';
+import { createPresetShape } from '@/world/presetShape.js';
 
 export class PlacementTool {
   constructor({
@@ -74,7 +76,11 @@ export class PlacementTool {
   }
 
   _isPlaceableItem(item) {
-    if (!item?.logicalPath) return false;
+    if (!item) return false;
+    if (item.category === 'presetLight' || item.category === 'presetShape') {
+      return Boolean(item.presetType);
+    }
+    if (!item.logicalPath) return false;
     const cfg = this._getConfig();
     const allowed = cfg.allowedCategories ?? [];
     if (item.category && allowed.includes(item.category)) return true;
@@ -100,7 +106,7 @@ export class PlacementTool {
   }
 
   _computeEntityBottomOffsetY(entityObj) {
-    if (!entityObj) return 0;
+    if (!entityObj || entityObj.isLight) return 0;
 
     const entityId = entityObj.userData?.entityId;
     if (entityObj.userData?.isBatchedProxy && entityId && this.batchPool) {
@@ -213,18 +219,68 @@ export class PlacementTool {
       .addScaledVector(this._raycaster.ray.direction, cfg.defaultDropDistance);
   }
 
+  _makeUniquePresetName(baseName) {
+    const existing = new Set();
+    this.sceneManager.scene?.traverse((obj) => {
+      if (obj?.name) existing.add(obj.name);
+    });
+    if (!existing.has(baseName)) return baseName;
+    let idx = 1;
+    while (existing.has(`${baseName}_${idx}`)) idx += 1;
+    return `${baseName}_${idx}`;
+  }
+
   async _ensureSpawnedForDrag(drag) {
     if (drag.entity || drag.spawning) return;
     drag.spawning = true;
 
     try {
-      const spawned = await this.sceneSerializer.spawnEntityFromAsset(drag.item.logicalPath, {
-        transform: {
-          position: [0, 0, 0],
-          rotation: [0, 0, 0],
-          scale: [1, 1, 1],
-        },
-      });
+      let spawned = null;
+
+      if (drag.item.category === 'presetLight') {
+        const cleanBase = (drag.item.label || 'Light').replace(/\s+/g, '');
+        const name = this._makeUniquePresetName(cleanBase);
+        const light = createPresetLight(drag.item.presetType, {
+          scene: this.sceneManager.scene,
+          name,
+        });
+        const id = `preset_light_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+        spawned = this.sceneManager.addEntity(
+          id,
+          light,
+          {
+            name,
+            type: light.type,
+            presetCategory: 'BasicLight',
+            presetType: drag.item.presetType,
+          },
+          this.sceneManager.lightingGroup ?? this.sceneManager.worldGroup
+        );
+      } else if (drag.item.category === 'presetShape') {
+        const cleanBase = (drag.item.label || 'Shape').replace(/\s+/g, '');
+        const name = this._makeUniquePresetName(cleanBase);
+        const mesh = createPresetShape(drag.item.presetType, { name });
+        const id = `preset_shape_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+        spawned = this.sceneManager.addEntity(
+          id,
+          mesh,
+          {
+            name,
+            type: 'Mesh',
+            presetCategory: 'BasicShape',
+            presetType: drag.item.presetType,
+          },
+          this.sceneManager.worldGroup
+        );
+      } else {
+        spawned = await this.sceneSerializer.spawnEntityFromAsset(drag.item.logicalPath, {
+          transform: {
+            position: [0, 0, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+          },
+        });
+      }
 
       if (!this._activeDrag || this._activeDrag.token !== drag.token) {
         if (spawned?.userData?.entityId) {
@@ -277,7 +333,11 @@ export class PlacementTool {
       drag.entity
     );
     drag.entity.position.copy(pos);
-    drag.entity.updateMatrixWorld(true);
+    if (drag.entity.isLight) {
+      syncLightTransform(drag.entity);
+    } else {
+      drag.entity.updateMatrixWorld(true);
+    }
   }
 
   _onDragStart({ item, clientX, clientY } = {}) {
