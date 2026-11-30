@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import defaultUiSettings from '@/config/uiSettings.json';
+import toolSettings from '@/config/toolSettings.json';
 
-const CLICK_DRAG_THRESHOLD_PX = 4;
+const SEL_CFG = toolSettings.selection;
 
 export class SelectionTool {
   constructor({
@@ -37,7 +38,7 @@ export class SelectionTool {
 
     this._maskScene = new THREE.Scene();
     this._maskMaterial = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
+      color: SEL_CFG.maskColor,
       side: THREE.DoubleSide,
       depthTest: false,
       depthWrite: false,
@@ -56,11 +57,7 @@ export class SelectionTool {
         this.selectObject(object ?? null, { additive });
       }),
       this.eventBus.on('scene:selectionChanged', ({ objects, object } = {}) => {
-        const nextList = Array.isArray(objects)
-          ? objects
-          : object
-            ? [object]
-            : [];
+        const nextList = Array.isArray(objects) ? objects : object ? [object] : [];
         this._applySelectionList(nextList, false);
       }),
       this.eventBus.on('scene:entityRemoved', ({ id } = {}) => {
@@ -118,7 +115,7 @@ export class SelectionTool {
 
   _isAdditiveModifierActive(e) {
     const actionName =
-      this.config?.selection?.additiveModifierAction ?? 'selection.additive';
+      this.config?.selection?.additiveModifierAction ?? SEL_CFG.additiveModifierAction;
     return Boolean(
       e?.ctrlKey ||
         e?.metaKey ||
@@ -152,7 +149,7 @@ export class SelectionTool {
     const isAdditive = this._downAdditive || this._isAdditiveModifierActive(e);
     this._downPos = null;
 
-    if (wasOrbit || Math.hypot(dx, dy) > CLICK_DRAG_THRESHOLD_PX) {
+    if (wasOrbit || Math.hypot(dx, dy) > SEL_CFG.clickDragThresholdPx) {
       return;
     }
 
@@ -187,12 +184,8 @@ export class SelectionTool {
     this._raycaster.setFromCamera(this._ndc, this.camera);
 
     const targets = [];
-    if (this.batchPool?.batchRoot) {
-      targets.push(this.batchPool.batchRoot);
-    }
-    if (this.sceneManager.worldGroup) {
-      targets.push(this.sceneManager.worldGroup);
-    }
+    if (this.batchPool?.batchRoot) targets.push(this.batchPool.batchRoot);
+    if (this.sceneManager.worldGroup) targets.push(this.sceneManager.worldGroup);
 
     const hits = this._raycaster.intersectObjects(targets, true);
     for (const hit of hits) {

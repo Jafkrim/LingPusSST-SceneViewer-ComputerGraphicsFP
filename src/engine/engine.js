@@ -1,35 +1,7 @@
-import defaultUiSettings from '@/config/uiSettings.json';
-import defaultCameraSettings from '@/config/cameraSettings.json';
-import defaultKeybinds from '@/config/keybinds.json';
-
-const STORAGE_PREFIX = 'lingpus_sst_config_v1:';
-const DEFAULT_CONFIGS = {
-  'uiSettings.json': defaultUiSettings,
-  'cameraSettings.json': defaultCameraSettings,
-  'keybinds.json': defaultKeybinds,
-};
-
-function deepMerge(base, override) {
-  if (!override || typeof override !== 'object' || Array.isArray(override)) {
-    return override !== undefined ? override : base;
-  }
-  const out = { ...(base && typeof base === 'object' ? base : {}) };
-  for (const [k, v] of Object.entries(override)) {
-    if (
-      v &&
-      typeof v === 'object' &&
-      !Array.isArray(v) &&
-      out[k] &&
-      typeof out[k] === 'object' &&
-      !Array.isArray(out[k])
-    ) {
-      out[k] = deepMerge(out[k], v);
-    } else {
-      out[k] = v;
-    }
-  }
-  return out;
-}
+import engineSettings from '@/config/engineSettings.json';
+import { clamp } from '@/utils/math.js';
+import { ConfigStore } from './configStore.js';
+import { GameClock } from './gameClock.js';
 
 export class Engine {
   constructor({ canvas, eventBus, config = {} }) {
@@ -39,8 +11,8 @@ export class Engine {
     this.canvas = canvas;
     this.eventBus = eventBus;
 
-    this.maxDelta = config.maxDelta ?? 0.05;
-    this.pixelRatioCap = config.pixelRatioCap ?? 2;
+    this.maxDelta = config.maxDelta ?? engineSettings.loop.maxDelta;
+    this.pixelRatioCap = config.pixelRatioCap ?? engineSettings.loop.pixelRatioCap;
 
     this.width = Math.max(1, canvas.clientWidth || window.innerWidth);
     this.height = Math.max(1, canvas.clientHeight || window.innerHeight);
@@ -55,181 +27,58 @@ export class Engine {
     this._lastTime = 0;
     this._subsystems = new Map();
     this._ordered = [];
-    this._dirHandle = null;
-    this._configs = {};
 
     this._resizeObserver = new ResizeObserver(() => this._syncSize(true));
     this._resizeObserver.observe(this.canvas);
 
-    this.eventBus.on('ui:viewportLayoutChanged', () => {
-      this._syncSize(true);
-    });
+    this.configStore = new ConfigStore({ eventBus });
+    this.clock = new GameClock({ eventBus, config: config.time });
 
-    this.eventBus.on('ui:scaleChanged', () => {
-      this._syncSize(true);
-    });
-
-    this._initConfigPersistence();
-
-    this.eventBus.on('settings:graphicsChanged', (settings = {}) => {
-      if (typeof settings.pixelRatioCap === 'number' && settings.pixelRatioCap > 0) {
-        this.pixelRatioCap = settings.pixelRatioCap;
-        this._syncSize(true);
-      }
-      if (typeof settings.maxDelta === 'number' && settings.maxDelta > 0) {
-        this.maxDelta = settings.maxDelta;
-      }
-    });
+    this._unsubs = [
+      this.eventBus.on('ui:viewportLayoutChanged', () => this._syncSize(true)),
+      this.eventBus.on('ui:scaleChanged', () => this._syncSize(true)),
+      this.eventBus.on('settings:graphicsChanged', (settings = {}) => {
+        if (typeof settings.pixelRatioCap === 'number' && settings.pixelRatioCap > 0) {
+          this.pixelRatioCap = settings.pixelRatioCap;
+          this._syncSize(true);
+        }
+        if (typeof settings.maxDelta === 'number' && settings.maxDelta > 0) {
+          this.maxDelta = settings.maxDelta;
+        }
+      }),
+    ];
   }
 
-  _initConfigPersistence() {
-    for (const [fileName, defaults] of Object.entries(DEFAULT_CONFIGS)) {
-      this._configs[fileName] = this._readStorageSync(fileName, structuredClone(defaults));
-    }
-
-    this.eventBus.on('config:save', ({ fileName, data, merge = true } = {}) => {
-      if (!fileName || !data) return;
-      const base = this._configs[fileName] ?? DEFAULT_CONFIGS[fileName] ?? {};
-      const next = merge ? deepMerge(base, data) : data;
-      this.saveConfigFile(fileName, next);
-    });
-
-    this.eventBus.on('config:reset', ({ fileName } = {}) => {
-      if (fileName) this.resetConfigFile(fileName);
-    });
-
-    this.eventBus.on('config:linkDirectory', () => {
-      this.linkLocalConfigDir();
-    });
-
-    this.eventBus.on('settings:cameraChanged', (patch = {}) => {
-      const next = deepMerge(this._configs['cameraSettings.json'], patch);
-      this.saveConfigFile('cameraSettings.json', next);
-    });
-
-    this.eventBus.on('settings:keybindsChanged', ({ keybinds } = {}) => {
-      if (keybinds) this.saveConfigFile('keybinds.json', keybinds);
-    });
-
-    this.eventBus.on('settings:postProcessChanged', (patch = {}) => {
-      const next = deepMerge(this._configs['postProcessSettings.json'] ?? {}, patch);
-      this.saveConfigFile('postProcessSettings.json', next);
-    });
-
-    this._hydrateConfigsFromDisk();
+  get gameTime() {
+    return this.clock.getSnapshot();
   }
 
-  _sanitizeUiSessionState(data) {
-    if (!data || typeof data !== 'object') return data;
-    const clean = structuredClone(data);
-    clean.panels = structuredClone(defaultUiSettings.panels);
-    clean.hudHidden = Boolean(defaultUiSettings.hudHidden);
-    if (clean.editorPanel && typeof clean.editorPanel === 'object') {
-      clean.editorPanel.activeTab = defaultUiSettings.editorPanel.activeTab;
-    }
-    return clean;
+  get timeScale() {
+    return this.clock.timeScale;
   }
 
-  _readStorageSync(fileName, fallback) {
-    if (import.meta.env.DEV) {
-      return fileName === 'uiSettings.json' ? this._sanitizeUiSessionState(fallback) : fallback;
-    }
-    try {
-      const raw = window.localStorage.getItem(`${STORAGE_PREFIX}${fileName}`);
-      const merged = raw ? deepMerge(fallback, JSON.parse(raw)) : fallback;
-      return fileName === 'uiSettings.json' ? this._sanitizeUiSessionState(merged) : merged;
-    } catch {
-      return fallback;
-    }
+  setTimeScale(scale) {
+    return this.clock.setTimeScale(scale);
   }
 
   getConfig(fileName) {
-    return this._configs[fileName] ?? structuredClone(DEFAULT_CONFIGS[fileName] ?? {});
+    return this.configStore.getConfig(fileName);
   }
 
-  async loadConfigFile(fileName, fallback = DEFAULT_CONFIGS[fileName] ?? {}) {
-    if (import.meta.env.DEV) {
-      try {
-        const res = await fetch(`/__config/${encodeURIComponent(fileName)}`, { cache: 'no-store' });
-        if (res.ok) {
-          let merged = deepMerge(fallback, await res.json());
-          if (fileName === 'uiSettings.json') merged = this._sanitizeUiSessionState(merged);
-          this._configs[fileName] = merged;
-          return merged;
-        }
-      } catch {}
-    }
-
-    if (this._dirHandle) {
-      try {
-        const fh = await this._dirHandle.getFileHandle(fileName);
-        const file = await fh.getFile();
-        let merged = deepMerge(fallback, JSON.parse(await file.text()));
-        if (fileName === 'uiSettings.json') merged = this._sanitizeUiSessionState(merged);
-        this._configs[fileName] = merged;
-        return merged;
-      } catch {}
-    }
-
-    const stored = this._readStorageSync(fileName, fallback);
-    this._configs[fileName] = stored;
-    return stored;
+  loadConfigFile(fileName, fallback) {
+    return this.configStore.loadConfigFile(fileName, fallback);
   }
 
-  async saveConfigFile(fileName, data) {
-    this._configs[fileName] = data;
-    const toPersist =
-      fileName === 'uiSettings.json' ? this._sanitizeUiSessionState(data) : data;
-    const serialized = `${JSON.stringify(toPersist, null, 2)}\n`;
-
-    if (import.meta.env.DEV) {
-      try {
-        await fetch(`/__config/${encodeURIComponent(fileName)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: serialized,
-        });
-      } catch {}
-    }
-
-    if (this._dirHandle) {
-      try {
-        const fh = await this._dirHandle.getFileHandle(fileName, { create: true });
-        const writable = await fh.createWritable();
-        await writable.write(serialized);
-        await writable.close();
-      } catch {}
-    }
-
-    try {
-      window.localStorage.setItem(`${STORAGE_PREFIX}${fileName}`, serialized);
-    } catch {}
+  saveConfigFile(fileName, data) {
+    return this.configStore.saveConfigFile(fileName, data);
   }
 
-  async resetConfigFile(fileName) {
-    const defaults = structuredClone(DEFAULT_CONFIGS[fileName] ?? {});
-    await this.saveConfigFile(fileName, defaults);
-    this.eventBus.emit('config:loaded', { fileName, data: defaults });
+  resetConfigFile(fileName) {
+    return this.configStore.resetConfigFile(fileName);
   }
 
-  async linkLocalConfigDir() {
-    if (!window.showDirectoryPicker) return false;
-    try {
-      this._dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
-      for (const [fileName, data] of Object.entries(this._configs)) {
-        await this.saveConfigFile(fileName, data);
-      }
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  async _hydrateConfigsFromDisk() {
-    for (const [fileName, defaults] of Object.entries(DEFAULT_CONFIGS)) {
-      const data = await this.loadConfigFile(fileName, structuredClone(defaults));
-      this.eventBus.emit('config:loaded', { fileName, data });
-    }
+  linkLocalConfigDir() {
+    return this.configStore.linkLocalConfigDir();
   }
 
   register(name, instance, priority = 50) {
@@ -286,9 +135,11 @@ export class Engine {
 
       const rawDt = (now - this._lastTime) / 1000;
       this._lastTime = now;
-      this.delta = Math.min(Math.max(rawDt, 0), this.maxDelta);
+      this.delta = clamp(rawDt, 0, this.maxDelta);
       this.elapsed += this.delta;
       this.frameCount += 1;
+
+      const gameDt = this.clock.update(this.delta);
 
       const ctx = {
         dt: this.delta,
@@ -297,6 +148,11 @@ export class Engine {
         width: this.width,
         height: this.height,
         pixelRatio: this.pixelRatio,
+        gameDt,
+        gameElapsed: this.clock.gameElapsedSec,
+        timeScale: this.clock.timeScale,
+        timeOfDayHours: this.clock.timeOfDayHours,
+        dayIndex: this.clock.dayIndex,
       };
 
       for (const { instance } of this._ordered) {
@@ -323,10 +179,15 @@ export class Engine {
     this.stop();
     this._resizeObserver.disconnect();
 
+    for (const unsub of this._unsubs) unsub?.();
+    this._unsubs = [];
+
     for (const { instance } of [...this._ordered].reverse()) {
       instance.dispose?.();
     }
 
+    this.clock.dispose();
+    this.configStore.dispose();
     this._subsystems.clear();
     this._ordered = [];
     this.eventBus.clear();

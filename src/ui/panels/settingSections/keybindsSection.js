@@ -1,6 +1,15 @@
 import defaultKeybinds from '@/config/keybinds.json';
 import defaultUiSettings from '@/config/uiSettings.json';
 
+const MODIFIER_CODES = new Set([
+  'ControlLeft',
+  'ControlRight',
+  'AltLeft',
+  'AltRight',
+  'ShiftLeft',
+  'ShiftRight',
+]);
+
 export function getTitle(config = defaultUiSettings) {
   return (
     config.settingsPanel?.sections?.keybinds?.title ??
@@ -135,30 +144,13 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
         finish(null);
         return;
       }
-
-      if (
-        e.code === 'ControlLeft' ||
-        e.code === 'ControlRight' ||
-        e.code === 'AltLeft' ||
-        e.code === 'AltRight' ||
-        e.code === 'ShiftLeft' ||
-        e.code === 'ShiftRight'
-      ) {
-        return;
-      }
+      if (MODIFIER_CODES.has(e.code)) return;
 
       finish(buildComboFromKeyboardEvent(e));
     };
 
     const onKeyUp = (e) => {
-      if (
-        e.code === 'ControlLeft' ||
-        e.code === 'ControlRight' ||
-        e.code === 'AltLeft' ||
-        e.code === 'AltRight' ||
-        e.code === 'ShiftLeft' ||
-        e.code === 'ShiftRight'
-      ) {
+      if (MODIFIER_CODES.has(e.code)) {
         e.preventDefault();
         e.stopPropagation();
         finish(e.code);

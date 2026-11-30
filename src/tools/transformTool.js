@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import defaultUiSettings from '@/config/uiSettings.json';
+import toolSettings from '@/config/toolSettings.json';
 import { GizmoGuides } from '@/rendering/gizmoGuides.js';
+
+const XFORM_CFG = toolSettings.transform;
 
 export class TransformTool {
   constructor({
@@ -183,10 +186,8 @@ export class TransformTool {
     this.camera.getWorldDirection(camDir);
 
     if (this.mode === 'rotate') {
-      if (handle === 'XYZ') {
-        return new THREE.Plane().setFromNormalAndCoplanarPoint(camDir, origin);
-      }
-      return new THREE.Plane().setFromNormalAndCoplanarPoint(basis[handle], origin);
+      const normal = handle === 'XYZ' ? camDir : basis[handle];
+      return new THREE.Plane().setFromNormalAndCoplanarPoint(normal, origin);
     }
 
     if (handle === 'XY') return new THREE.Plane().setFromNormalAndCoplanarPoint(basis.Z, origin);
@@ -197,7 +198,7 @@ export class TransformTool {
     // Single axis (X, Y, or Z): plane containing the axis and facing the camera most directly
     const axis = basis[handle];
     const side = new THREE.Vector3().crossVectors(axis, camDir);
-    if (side.lengthSq() < 1e-6) {
+    if (side.lengthSq() < XFORM_CFG.planeDegenerateEpsilonSq) {
       side.crossVectors(axis, new THREE.Vector3(0, 1, 0));
     }
     const planeNormal = new THREE.Vector3().crossVectors(side, axis).normalize();
@@ -241,14 +242,15 @@ export class TransformTool {
     e.preventDefault();
 
     const origin = this._computeSelectionCentroid(targets);
-    const basis = targets.length === 1
-      ? this._getBasisAxes(targets[0])
-      : {
-          quat: new THREE.Quaternion(),
-          X: new THREE.Vector3(1, 0, 0),
-          Y: new THREE.Vector3(0, 1, 0),
-          Z: new THREE.Vector3(0, 0, 1),
-        };
+    const basis =
+      targets.length === 1
+        ? this._getBasisAxes(targets[0])
+        : {
+            quat: new THREE.Quaternion(),
+            X: new THREE.Vector3(1, 0, 0),
+            Y: new THREE.Vector3(0, 1, 0),
+            Z: new THREE.Vector3(0, 0, 1),
+          };
     const plane = this._buildDragPlane(handle, origin, basis);
     const hitStart = this._intersectDragPlane(e, plane);
     if (!hitStart) return;
@@ -293,14 +295,96 @@ export class TransformTool {
     };
   }
 
+  _applyTranslateDrag(st, deltaWorld) {
+    const move = new THREE.Vector3();
+    if (st.handle === 'XYZ') {
+      move.copy(deltaWorld);
+    } else if (st.handle.length === 2) {
+      const a1 = st.basis[st.handle[0]];
+      const a2 = st.basis[st.handle[1]];
+      move.addScaledVector(a1, deltaWorld.dot(a1));
+      move.addScaledVector(a2, deltaWorld.dot(a2));
+    } else {
+      const axis = st.basis[st.handle];
+      move.addScaledVector(axis, deltaWorld.dot(axis));
+    }
+
+    for (const item of st.items) {
+      item.target.position.copy(item.startPos).add(move);
+    }
+  }
+
+  _applyRotateDrag(st, hitCurr, e) {
+    let rotQuat;
+    if (st.handle === 'XYZ') {
+      const dx = (e.clientX - st.startClientX) * XFORM_CFG.freeRotateSensitivity;
+      const dy = (e.clientY - st.startClientY) * XFORM_CFG.freeRotateSensitivity;
+      const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
+      const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+      const qx = new THREE.Quaternion().setFromAxisAngle(camUp, dx);
+      const qy = new THREE.Quaternion().setFromAxisAngle(camRight, dy);
+      rotQuat = qx.multiply(qy).normalize();
+    } else {
+      const axis = st.basis[st.handle];
+      const v0 = new THREE.Vector3().subVectors(st.hitStart, st.origin).normalize();
+      const v1 = new THREE.Vector3().subVectors(hitCurr, st.origin).normalize();
+      const cross = new THREE.Vector3().crossVectors(v0, v1);
+      const angle = Math.atan2(cross.dot(axis), v0.dot(v1));
+      rotQuat = new THREE.Quaternion().setFromAxisAngle(axis, angle);
+    }
+
+    for (const item of st.items) {
+      item.target.quaternion.copy(rotQuat).multiply(item.startQuat).normalize();
+      if (st.items.length > 1) {
+        const rotatedOffset = item.offsetFromOrigin.clone().applyQuaternion(rotQuat);
+        item.target.position.copy(st.origin).add(rotatedOffset);
+      }
+    }
+  }
+
+  _applyScaleDrag(st, deltaWorld, e) {
+    const scaleFactor = XFORM_CFG.axisScaleFactor;
+    const minFactor = XFORM_CFG.minScaleFactor;
+    const multVec = new THREE.Vector3(1, 1, 1);
+
+    if (st.handle === 'XYZ') {
+      const screenDelta =
+        (e.clientX - st.startClientX - (e.clientY - st.startClientY)) *
+        XFORM_CFG.uniformScaleSensitivity;
+      multVec.setScalar(Math.max(minFactor, 1 + screenDelta));
+    } else if (st.handle.length === 2) {
+      const a1 = st.basis[st.handle[0]];
+      const a2 = st.basis[st.handle[1]];
+      const amount = (deltaWorld.dot(a1) + deltaWorld.dot(a2)) * 0.5 * scaleFactor;
+      const factor = Math.max(minFactor, 1 + amount);
+      multVec[st.handle[0].toLowerCase()] = factor;
+      multVec[st.handle[1].toLowerCase()] = factor;
+    } else {
+      const axis = st.basis[st.handle];
+      const amount = deltaWorld.dot(axis) * scaleFactor;
+      multVec[st.handle.toLowerCase()] = Math.max(minFactor, 1 + amount);
+    }
+
+    for (const item of st.items) {
+      if (item.target?.isLight) {
+        item.target.scale.set(1, 1, 1);
+        continue;
+      }
+      item.target.scale.copy(item.startScale).multiply(multVec);
+      if (st.items.length > 1) {
+        const scaledOffset = item.offsetFromOrigin.clone().multiply(multVec);
+        item.target.position.copy(st.origin).add(scaledOffset);
+      }
+    }
+  }
+
   _handlePointerMove(e) {
     if (!this.isDragging || !this._dragState) {
       if (this._isPointerNavigationLocked()) {
         this.guides.setHighlightedHandle(null, null);
         return;
       }
-      const hovered = this._pickHandle(e);
-      this.guides.setHighlightedHandle(hovered, null);
+      this.guides.setHighlightedHandle(this._pickHandle(e), null);
       return;
     }
 
@@ -316,80 +400,11 @@ export class TransformTool {
     const deltaWorld = new THREE.Vector3().subVectors(hitCurr, st.hitStart);
 
     if (this.mode === 'translate') {
-      const move = new THREE.Vector3();
-      if (st.handle === 'XYZ') {
-        move.copy(deltaWorld);
-      } else if (st.handle.length === 2) {
-        const a1 = st.basis[st.handle[0]];
-        const a2 = st.basis[st.handle[1]];
-        move.addScaledVector(a1, deltaWorld.dot(a1));
-        move.addScaledVector(a2, deltaWorld.dot(a2));
-      } else {
-        const axis = st.basis[st.handle];
-        move.addScaledVector(axis, deltaWorld.dot(axis));
-      }
-
-      for (const item of st.items) {
-        item.target.position.copy(item.startPos).add(move);
-      }
+      this._applyTranslateDrag(st, deltaWorld);
     } else if (this.mode === 'rotate') {
-      let rotQuat;
-      if (st.handle === 'XYZ') {
-        const dx = (e.clientX - st.startClientX) * 0.01;
-        const dy = (e.clientY - st.startClientY) * 0.01;
-        const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
-        const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
-        const qx = new THREE.Quaternion().setFromAxisAngle(camUp, dx);
-        const qy = new THREE.Quaternion().setFromAxisAngle(camRight, dy);
-        rotQuat = qx.multiply(qy).normalize();
-      } else {
-        const axis = st.basis[st.handle];
-        const v0 = new THREE.Vector3().subVectors(st.hitStart, st.origin).normalize();
-        const v1 = new THREE.Vector3().subVectors(hitCurr, st.origin).normalize();
-        const cross = new THREE.Vector3().crossVectors(v0, v1);
-        const angle = Math.atan2(cross.dot(axis), v0.dot(v1));
-        rotQuat = new THREE.Quaternion().setFromAxisAngle(axis, angle);
-      }
-
-      for (const item of st.items) {
-        item.target.quaternion.copy(rotQuat).multiply(item.startQuat).normalize();
-        if (st.items.length > 1) {
-          const rotatedOffset = item.offsetFromOrigin.clone().applyQuaternion(rotQuat);
-          item.target.position.copy(st.origin).add(rotatedOffset);
-        }
-      }
+      this._applyRotateDrag(st, hitCurr, e);
     } else if (this.mode === 'scale') {
-      const scaleFactor = 1.25;
-      const multVec = new THREE.Vector3(1, 1, 1);
-
-      if (st.handle === 'XYZ') {
-        const screenDelta = (e.clientX - st.startClientX - (e.clientY - st.startClientY)) * 0.008;
-        const factor = Math.max(0.01, 1 + screenDelta);
-        multVec.setScalar(factor);
-      } else if (st.handle.length === 2) {
-        const a1 = st.basis[st.handle[0]];
-        const a2 = st.basis[st.handle[1]];
-        const amount = (deltaWorld.dot(a1) + deltaWorld.dot(a2)) * 0.5 * scaleFactor;
-        const factor = Math.max(0.01, 1 + amount);
-        multVec[st.handle[0].toLowerCase()] = factor;
-        multVec[st.handle[1].toLowerCase()] = factor;
-      } else {
-        const axis = st.basis[st.handle];
-        const amount = deltaWorld.dot(axis) * scaleFactor;
-        multVec[st.handle.toLowerCase()] = Math.max(0.01, 1 + amount);
-      }
-
-      for (const item of st.items) {
-        if (item.target?.isLight) {
-          item.target.scale.set(1, 1, 1);
-          continue;
-        }
-        item.target.scale.copy(item.startScale).multiply(multVec);
-        if (st.items.length > 1) {
-          const scaledOffset = item.offsetFromOrigin.clone().multiply(multVec);
-          item.target.position.copy(st.origin).add(scaledOffset);
-        }
-      }
+      this._applyScaleDrag(st, deltaWorld, e);
     }
 
     for (const item of st.items) {

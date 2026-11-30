@@ -1,4 +1,12 @@
 import defaultUiSettings from '@/config/uiSettings.json';
+import hudSettings from '@/config/hudSettings.json';
+import viewModesConfig from '@/config/viewModes.json';
+import { clamp, easeOutCubic } from '@/utils/math.js';
+import { getBrowserZoom } from '@/ui/panels/shared/domHelpers.js';
+import {
+  applySessionUiDefaults,
+  mergeUiConfig,
+} from '@/ui/uiConfigNormalizer.js';
 import { ThemeManager } from './themes/themeManager.js';
 import { SettingsPanel } from './panels/settingsPanel.js';
 import { StatsPanel } from './panels/statsPanel.js';
@@ -8,90 +16,7 @@ import { ViewportGizmoPanel } from './panels/viewportGizmoPanel.js';
 import { PieMenuPanel } from './panels/pieMenuPanel.js';
 import { ViewportToolbarPanel } from './panels/viewportToolbarPanel.js';
 
-function normalizeUiScale(rawScale, baseScale = defaultUiSettings.uiScale) {
-  const min = typeof rawScale?.min === 'number' ? rawScale.min : baseScale.min;
-  const max = typeof rawScale?.max === 'number' ? rawScale.max : baseScale.max;
-  const step = typeof rawScale?.step === 'number' ? rawScale.step : (baseScale.step ?? 5);
-  const val =
-    typeof rawScale === 'number'
-      ? rawScale
-      : typeof rawScale?.value === 'number'
-        ? rawScale.value
-        : baseScale.value;
-
-  return {
-    value: Math.min(max, Math.max(min, Math.round(val))),
-    min,
-    max,
-    step,
-  };
-}
-
-function mergePieMenus(baseMenus = {}, overrideMenus = {}) {
-  const merged = { ...baseMenus };
-  for (const [menuId, def] of Object.entries(overrideMenus)) {
-    merged[menuId] = {
-      ...(baseMenus[menuId] ?? {}),
-      ...def,
-      items: Array.isArray(def?.items) ? def.items : (baseMenus[menuId]?.items ?? []),
-    };
-  }
-  return merged;
-}
-
-function mergeUiConfig(base, override) {
-  const safe = override && typeof override === 'object' ? override : {};
-  const basePie = base.pieMenu ?? {};
-  const safePie = safe.pieMenu && typeof safe.pieMenu === 'object' ? safe.pieMenu : {};
-
-  return {
-    ...base,
-    ...safe,
-    uiScale: normalizeUiScale(safe.uiScale, base.uiScale),
-    animations: {
-      ...base.animations,
-      ...(safe.animations && typeof safe.animations === 'object' ? safe.animations : {}),
-    },
-    panels: {
-      ...base.panels,
-      ...(safe.panels && typeof safe.panels === 'object' ? safe.panels : {}),
-    },
-    settingsPanel: {
-      ...base.settingsPanel,
-      ...(safe.settingsPanel && typeof safe.settingsPanel === 'object' ? safe.settingsPanel : {}),
-    },
-    editorPanel: {
-      ...base.editorPanel,
-      ...(safe.editorPanel && typeof safe.editorPanel === 'object' ? safe.editorPanel : {}),
-    },
-    viewportGizmo: {
-      ...base.viewportGizmo,
-      ...(safe.viewportGizmo && typeof safe.viewportGizmo === 'object' ? safe.viewportGizmo : {}),
-    },
-    pieMenu: {
-      ...basePie,
-      ...safePie,
-      menus: mergePieMenus(basePie.menus, safePie.menus),
-    },
-    viewportGuides: {
-      ...base.viewportGuides,
-      ...(safe.viewportGuides && typeof safe.viewportGuides === 'object' ? safe.viewportGuides : {}),
-    },
-    sceneSave: {
-      ...(base.sceneSave ?? {}),
-      ...(safe.sceneSave && typeof safe.sceneSave === 'object' ? safe.sceneSave : {}),
-    },
-    contentBrowser: {
-      ...base.contentBrowser,
-      ...(safe.contentBrowser && typeof safe.contentBrowser === 'object' ? safe.contentBrowser : {}),
-    },
-  };
-}
-
-function easeOutPanel(t) {
-  const inv = 1 - t;
-  return 1 - inv * inv * inv;
-}
+const DOCK_DEFAULTS = hudSettings.dock;
 
 export class UIManager {
   constructor({
@@ -101,6 +26,7 @@ export class UIManager {
     assetResolver,
     sceneManager = null,
     pawnManager = null,
+    themeManager = null,
     config = {},
   }) {
     if (!root || !eventBus) {
@@ -114,22 +40,12 @@ export class UIManager {
     this.sceneManager = sceneManager;
     this.pawnManager = pawnManager;
 
-    this.uiConfig = mergeUiConfig(structuredClone(defaultUiSettings), config.ui ?? {});
-    this.uiConfig.panels = { ...defaultUiSettings.panels };
-    this.uiConfig.viewportGuides = { ...defaultUiSettings.viewportGuides };
-    this.uiConfig.contentBrowser = {
-      ...this.uiConfig.contentBrowser,
-      hierarchyVisible: Boolean(defaultUiSettings.contentBrowser?.hierarchyVisible ?? true),
-      filtersVisible: Boolean(defaultUiSettings.contentBrowser?.filtersVisible ?? true),
-      activeFilters: [...(defaultUiSettings.contentBrowser?.activeFilters ?? [])],
-    };
-    this.uiConfig.editorPanel = {
-      ...this.uiConfig.editorPanel,
-      activeTab: defaultUiSettings.editorPanel.activeTab,
-    };
+    this.uiConfig = applySessionUiDefaults(
+      mergeUiConfig(structuredClone(defaultUiSettings), config.ui ?? {}),
+      defaultUiSettings
+    );
 
-    this.viewMode = defaultUiSettings.viewMode ?? 1;
-    this.uiConfig.viewMode = this.viewMode;
+    this.viewMode = this.uiConfig.viewMode ?? viewModesConfig.default;
     this.hudHidden = Boolean(this.uiConfig.hudHidden);
 
     this.actions = {
@@ -142,10 +58,20 @@ export class UIManager {
       ...(config.actions ?? {}),
     };
 
-    this.themeManager = new ThemeManager({
-      eventBus: this.eventBus,
-      initialThemeId: config.initialThemeId ?? this.uiConfig.theme,
-    });
+    this.themeManager =
+      themeManager ??
+      new ThemeManager({
+        eventBus: this.eventBus,
+        initialThemeId: this.uiConfig.theme,
+      });
+
+    if (
+      themeManager &&
+      this.uiConfig.theme &&
+      themeManager.activeThemeId !== this.uiConfig.theme
+    ) {
+      themeManager.setTheme(this.uiConfig.theme);
+    }
 
     this.container = document.createElement('div');
     this.container.className = 'hud-overlay';
@@ -229,7 +155,6 @@ export class UIManager {
 
     this._panelAnimTimers = new Map();
     this._dockRaf = null;
-    this._baseDpr = window.devicePixelRatio || 1;
     this._userUiScale = this.uiConfig.uiScale.value / 100;
 
     this._onBrowserZoomResize = () => {
@@ -282,7 +207,6 @@ export class UIManager {
           return;
         }
 
-        // Block Pie Menus and Content Browser while HUD is hidden (H pressed)
         if (this.hudHidden) {
           return;
         }
@@ -376,9 +300,10 @@ export class UIManager {
             typeof percent === 'number' && !Number.isNaN(percent)
               ? percent
               : Math.round(scale * 100);
-          const clamped = Math.min(
-            this.uiConfig.uiScale.max,
-            Math.max(this.uiConfig.uiScale.min, Math.round(rawPercent))
+          const clamped = clamp(
+            Math.round(rawPercent),
+            this.uiConfig.uiScale.min,
+            this.uiConfig.uiScale.max
           );
 
           this._applyUiScale(clamped / 100);
@@ -408,7 +333,7 @@ export class UIManager {
       typeof this._userUiScale === 'number'
         ? this._userUiScale
         : (Number(this.uiConfig.uiScale?.value ?? 100) || 100) / 100;
-    const browserZoom = Math.min(5, Math.max(0.25, window.devicePixelRatio || 1));
+    const browserZoom = getBrowserZoom(hudSettings.browserZoom);
     document.documentElement.style.setProperty('--browser-zoom', String(browserZoom));
     return userScale;
   }
@@ -419,26 +344,26 @@ export class UIManager {
     tbFactor = this.uiConfig.panels.toolbarVisible ? 1 : 0
   ) {
     const scale = this._getEffectiveUiScale();
-    const baseEdWidth = Number(this.uiConfig.editorPanel?.widthPx ?? 300);
-    const baseTbHeight = Number(this.uiConfig.viewportToolbar?.heightPx ?? 32);
+    const baseEdWidth = Number(this.uiConfig.editorPanel?.widthPx ?? DOCK_DEFAULTS.defaultEditorWidthPx);
+    const baseTbHeight = Number(this.uiConfig.viewportToolbar?.heightPx ?? DOCK_DEFAULTS.defaultToolbarHeightPx);
     const cbHeight =
       this.contentBrowserPanel?.el?.offsetHeight > 0
         ? this.contentBrowserPanel.el.offsetHeight
-        : 270 * scale;
+        : DOCK_DEFAULTS.defaultContentBrowserHeightPx * scale;
 
     document.documentElement.style.setProperty('--ed-width', `${baseEdWidth}px`);
 
     if (editorFactor >= 1) {
       document.documentElement.style.setProperty(
         '--ed-dock-offset',
-        'calc(var(--ed-width, 300px) * var(--ui-scale, 1))'
+        `calc(var(--ed-width, ${DOCK_DEFAULTS.defaultEditorWidthPx}px) * var(--ui-scale, 1))`
       );
     } else if (editorFactor <= 0) {
       document.documentElement.style.setProperty('--ed-dock-offset', '0px');
     } else {
       document.documentElement.style.setProperty(
         '--ed-dock-offset',
-        `calc(var(--ed-width, 300px) * var(--ui-scale, 1) * ${editorFactor})`
+        `calc(var(--ed-width, ${DOCK_DEFAULTS.defaultEditorWidthPx}px) * var(--ui-scale, 1) * ${editorFactor})`
       );
     }
 
@@ -475,8 +400,8 @@ export class UIManager {
 
     const tick = (now) => {
       const elapsed = now - startTime;
-      const t = Math.min(1, Math.max(0, elapsed / durationMs));
-      const eased = easeOutPanel(t);
+      const t = clamp(elapsed / durationMs, 0, 1);
+      const eased = easeOutCubic(t);
       const current = fromVal + (toVal - fromVal) * eased;
 
       const edFactor = panelId === 'editor' ? current : targetEd;
@@ -497,7 +422,9 @@ export class UIManager {
 
   _applyAnimationsConfig(animCfg = {}) {
     const enabled = Boolean(animCfg.enabled);
-    const durationMs = enabled ? Math.max(0, Number(animCfg.durationMs ?? 160)) : 0;
+    const durationMs = enabled
+      ? Math.max(0, Number(animCfg.durationMs ?? defaultUiSettings.animations.durationMs))
+      : 0;
 
     document.documentElement.style.setProperty('--ui-anim-duration', `${durationMs}ms`);
     document.body.classList.toggle('is-ui-animated', enabled && durationMs > 0);
@@ -543,7 +470,10 @@ export class UIManager {
       return;
     }
 
-    const durationMs = Math.max(0, Number(this.uiConfig.animations?.durationMs ?? 160));
+    const durationMs = Math.max(
+      0,
+      Number(this.uiConfig.animations?.durationMs ?? defaultUiSettings.animations.durationMs)
+    );
 
     if (nextVisible) {
       el.classList.add('is-panel-hidden');
@@ -578,21 +508,7 @@ export class UIManager {
   }
 
   _applyUiConfig(incoming) {
-    const merged = mergeUiConfig(this.uiConfig, incoming);
-    merged.panels = { ...defaultUiSettings.panels };
-    merged.viewportGuides = { ...defaultUiSettings.viewportGuides };
-    merged.contentBrowser = {
-      ...merged.contentBrowser,
-      hierarchyVisible: Boolean(defaultUiSettings.contentBrowser?.hierarchyVisible ?? true),
-      filtersVisible: Boolean(defaultUiSettings.contentBrowser?.filtersVisible ?? true),
-      activeFilters: [...(defaultUiSettings.contentBrowser?.activeFilters ?? [])],
-    };
-    merged.editorPanel = {
-      ...merged.editorPanel,
-      activeTab: defaultUiSettings.editorPanel.activeTab,
-    };
-
-    merged.viewMode = defaultUiSettings.viewMode ?? 1;
+    const merged = applySessionUiDefaults(mergeUiConfig(this.uiConfig, incoming), defaultUiSettings);
     this.uiConfig = merged;
     this.viewMode = merged.viewMode;
     this.hudHidden = Boolean(merged.hudHidden);
@@ -625,7 +541,7 @@ export class UIManager {
       data: {
         storageKey: this.uiConfig.storageKey,
         theme: this.uiConfig.theme,
-        viewMode: defaultUiSettings.viewMode ?? 1,
+        viewMode: defaultUiSettings.viewMode ?? viewModesConfig.default,
         hudHidden: this.hudHidden,
         uiScale: { ...this.uiConfig.uiScale },
         animations: { ...this.uiConfig.animations },

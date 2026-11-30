@@ -1,7 +1,11 @@
 import defaultUiSettings from '@/config/uiSettings.json';
+import hudSettings from '@/config/hudSettings.json';
+import { GpuTimer } from '@/ui/gpuTimer.js';
+
+const STATS_CFG = hudSettings.statsPanel;
 
 function extractParenthetical(value) {
-  if (!value) return 'N/A';
+  if (!value) return STATS_CFG.unavailableText;
   const match = String(value).match(/\(([^)]+)\)/);
   return match ? match[1].trim() : String(value).trim();
 }
@@ -9,10 +13,10 @@ function extractParenthetical(value) {
 function parseRendererDetails(rawRenderer, gl) {
   const rawGlsl = gl?.getParameter(gl.SHADING_LANGUAGE_VERSION) || '';
   const fallback = {
-    gpu: rawRenderer || 'Unknown GPU',
+    gpu: rawRenderer || STATS_CFG.unknownGpuText,
     backend: 'WebGL',
-    vs: 'N/A',
-    ps: 'N/A',
+    vs: STATS_CFG.unavailableText,
+    ps: STATS_CFG.unavailableText,
     glsl: extractParenthetical(rawGlsl),
   };
 
@@ -50,123 +54,21 @@ function parseRendererDetails(rawRenderer, gl) {
   return {
     gpu,
     backend,
-    vs: vsMatch ? vsMatch[1] : 'N/A',
-    ps: psMatch ? psMatch[1] : 'N/A',
+    vs: vsMatch ? vsMatch[1] : STATS_CFG.unavailableText,
+    ps: psMatch ? psMatch[1] : STATS_CFG.unavailableText,
     glsl: extractParenthetical(rawGlsl),
   };
-}
-
-class GpuTimer {
-  constructor(gl, maxPending = 8) {
-    this.gl = gl;
-    this.ext = null;
-    this.lastGpuMs = null;
-    this._activeQuery = null;
-    this._pending = [];
-    this._maxPending = maxPending;
-
-    if (!gl) return;
-
-    this.ext =
-      gl.getExtension('EXT_disjoint_timer_query_webgl2') ||
-      gl.getExtension('EXT_disjoint_timer_query') ||
-      null;
-  }
-
-  _deleteQuery(entry) {
-    if (!this.ext || !entry?.query) return;
-    if (entry.kind === 'webgl2') this.gl.deleteQuery(entry.query);
-    else this.ext.deleteQueryEXT(entry.query);
-  }
-
-  beginFrame() {
-    if (!this.ext || this._activeQuery) return;
-    if (this._pending.length >= this._maxPending) return;
-
-    const gl = this.gl;
-    const ext = this.ext;
-
-    if (typeof gl.createQuery === 'function' && ext.TIME_ELAPSED_EXT) {
-      const query = gl.createQuery();
-      if (!query) return;
-      gl.beginQuery(ext.TIME_ELAPSED_EXT, query);
-      this._activeQuery = { kind: 'webgl2', query };
-    } else if (typeof ext.createQueryEXT === 'function' && ext.TIME_ELAPSED_EXT) {
-      const query = ext.createQueryEXT();
-      if (!query) return;
-      ext.beginQueryEXT(ext.TIME_ELAPSED_EXT, query);
-      this._activeQuery = { kind: 'webgl1', query };
-    }
-  }
-
-  endFrame() {
-    if (!this.ext || !this._activeQuery) return;
-
-    const gl = this.gl;
-    const ext = this.ext;
-    const entry = this._activeQuery;
-    this._activeQuery = null;
-
-    if (entry.kind === 'webgl2') {
-      gl.endQuery(ext.TIME_ELAPSED_EXT);
-    } else {
-      ext.endQueryEXT(ext.TIME_ELAPSED_EXT);
-    }
-
-    this._pending.push(entry);
-    this.poll();
-  }
-
-  poll() {
-    if (!this.ext || this._pending.length === 0) return;
-
-    const gl = this.gl;
-    const ext = this.ext;
-
-    while (this._pending.length > 0) {
-      const item = this._pending[0];
-      const available =
-        item.kind === 'webgl2'
-          ? gl.getQueryParameter(item.query, gl.QUERY_RESULT_AVAILABLE)
-          : ext.getQueryObjectEXT(item.query, ext.QUERY_RESULT_AVAILABLE_EXT);
-
-      if (!available) break;
-
-      const ns =
-        item.kind === 'webgl2'
-          ? gl.getQueryParameter(item.query, gl.QUERY_RESULT)
-          : ext.getQueryObjectEXT(item.query, ext.QUERY_RESULT_EXT);
-
-      this._deleteQuery(item);
-      this._pending.shift();
-
-      if (typeof ns === 'number' && ns >= 0) {
-        this.lastGpuMs = ns / 1e6;
-      }
-    }
-  }
-
-  dispose() {
-    if (this._activeQuery) {
-      this._deleteQuery(this._activeQuery);
-      this._activeQuery = null;
-    }
-    for (const item of this._pending) {
-      this._deleteQuery(item);
-    }
-    this._pending.length = 0;
-  }
 }
 
 function detectSystemInfo(renderer) {
   const gl = renderer?.getContext?.();
   if (!gl) {
     return {
-      gpu: 'Unavailable',
-      backend: 'N/A',
-      vs: 'N/A',
-      ps: 'N/A',
-      glsl: 'N/A',
+      gpu: STATS_CFG.unavailableGpuText,
+      backend: STATS_CFG.unavailableText,
+      vs: STATS_CFG.unavailableText,
+      ps: STATS_CFG.unavailableText,
+      glsl: STATS_CFG.unavailableText,
     };
   }
 
@@ -188,7 +90,7 @@ export class StatsPanel {
     this.visible = Boolean(this.config.panels?.statsVisible);
 
     const gl = this.renderPipeline?.renderer?.getContext?.() ?? null;
-    this._gpuTimer = new GpuTimer(gl);
+    this._gpuTimer = new GpuTimer(gl, STATS_CFG.maxPendingGpuQueries);
     this._sysInfo = detectSystemInfo(this.renderPipeline?.renderer);
 
     this.el = document.createElement('aside');
@@ -196,7 +98,7 @@ export class StatsPanel {
 
     this.header = document.createElement('div');
     this.header.className = 'hud-panel__header';
-    this.header.textContent = 'Statistics';
+    this.header.textContent = STATS_CFG.title;
 
     this.body = document.createElement('div');
     this.body.className = 'hud-stats__body';
@@ -233,21 +135,24 @@ export class StatsPanel {
   }
 
   _renderBody(info) {
+    const labels = STATS_CFG.labels;
     const calls = info.calls ?? 0;
     const triangles = info.triangles ?? 0;
     const gpuTimeText =
-      this._gpuTimer.lastGpuMs !== null ? `${this._gpuTimer.lastGpuMs.toFixed(2)} ms` : 'N/A';
+      this._gpuTimer.lastGpuMs !== null
+        ? `${this._gpuTimer.lastGpuMs.toFixed(2)} ms`
+        : STATS_CFG.unavailableText;
 
     this.body.innerHTML = [
-      this._line('GLSL', this._sysInfo.glsl, true),
-      this._line('Graphics API', this._sysInfo.backend, true),
-      this._line('GPU', this._sysInfo.gpu, true),
+      this._line(labels.glsl, this._sysInfo.glsl, true),
+      this._line(labels.graphicsApi, this._sysInfo.backend, true),
+      this._line(labels.gpu, this._sysInfo.gpu, true),
       this._divider(),
-      this._line('FPS', this._fps),
-      this._line('Frame Time', `${this._frameMs} ms`),
-      this._line('GPU Time', gpuTimeText),
-      this._line('Triangles', triangles),
-      this._line('Draw Calls', calls),
+      this._line(labels.fps, this._fps),
+      this._line(labels.frameTime, `${this._frameMs} ms`),
+      this._line(labels.gpuTime, gpuTimeText),
+      this._line(labels.triangles, triangles),
+      this._line(labels.drawCalls, calls),
     ].join('');
   }
 
@@ -272,8 +177,7 @@ export class StatsPanel {
     this._accumTime += dt;
     this._accumFrames += 1;
 
-    const sampleWindowSec = 0.25;
-    if (this._accumTime >= sampleWindowSec) {
+    if (this._accumTime >= STATS_CFG.sampleWindowSec) {
       this._fps = Math.round(this._accumFrames / this._accumTime);
       this._frameMs = ((this._accumTime / this._accumFrames) * 1000).toFixed(1);
       this._accumTime = 0;

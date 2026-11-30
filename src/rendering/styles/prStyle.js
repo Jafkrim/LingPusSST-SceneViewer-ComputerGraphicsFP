@@ -1,5 +1,8 @@
 import * as THREE from 'three';
+import renderSettings from '@/config/renderSettings.json';
 import { BaseRenderStyle } from './baseRenderStyle.js';
+
+const PR_CFG = renderSettings.prStyle;
 
 const TONE_MAPPING_MAP = {
   none: THREE.NoToneMapping,
@@ -12,21 +15,27 @@ const TONE_MAPPING_MAP = {
 
 export class PRStyle extends BaseRenderStyle {
   constructor({ pipeline, eventBus, config = {} }) {
-    super({ id: 'pr', label: 'Photorealistic (PBR)', pipeline, eventBus });
+    super({ id: PR_CFG.id, label: PR_CFG.label, pipeline, eventBus });
 
-    this.toneMappingKey = config.toneMapping ?? 'agx';
-    this.toneMappingExposure = config.toneMappingExposure ?? 1.0;
+    this.toneMappingKey = config.toneMapping ?? PR_CFG.toneMapping;
+    this.toneMappingExposure = config.toneMappingExposure ?? PR_CFG.toneMappingExposure;
 
-    this.eventBus?.on('settings:graphicsChanged', (settings = {}) => {
-      if (settings.toneMapping && settings.toneMapping in TONE_MAPPING_MAP) {
-        this.toneMappingKey = settings.toneMapping;
-        if (this.active) this._applyToneMapping(this.pipeline.renderer);
-      }
-      if (typeof settings.toneMappingExposure === 'number') {
-        this.toneMappingExposure = settings.toneMappingExposure;
-        if (this.active) this._applyToneMapping(this.pipeline.renderer);
-      }
-    });
+    this._unsubs = [
+      this.eventBus?.on('settings:graphicsChanged', (settings = {}) => {
+        let changed = false;
+        if (settings.toneMapping && settings.toneMapping in TONE_MAPPING_MAP) {
+          this.toneMappingKey = settings.toneMapping;
+          changed = true;
+        }
+        if (typeof settings.toneMappingExposure === 'number') {
+          this.toneMappingExposure = settings.toneMappingExposure;
+          changed = true;
+        }
+        if (changed && this.active) {
+          this._applyToneMapping(this.pipeline.renderer);
+        }
+      }),
+    ].filter(Boolean);
   }
 
   _applyToneMapping(renderer) {
@@ -48,5 +57,11 @@ export class PRStyle extends BaseRenderStyle {
     } else {
       renderer.render(scene, camera);
     }
+  }
+
+  dispose() {
+    super.dispose();
+    for (const unsub of this._unsubs) unsub?.();
+    this._unsubs = [];
   }
 }

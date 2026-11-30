@@ -13,6 +13,25 @@ export class ResourceTracker {
     this._buckets = new Map();
   }
 
+  _forEachMaterialTexture(material, fn) {
+    if (!material) return;
+    for (const val of Object.values(material)) {
+      if (val instanceof THREE.Texture) fn(val);
+    }
+    if (material.uniforms && typeof material.uniforms === 'object') {
+      for (const uniform of Object.values(material.uniforms)) {
+        const val = uniform?.value;
+        if (val instanceof THREE.Texture) {
+          fn(val);
+        } else if (Array.isArray(val)) {
+          for (const item of val) {
+            if (item instanceof THREE.Texture) fn(item);
+          }
+        }
+      }
+    }
+  }
+
   track(resource, bucket = 'default') {
     if (!resource) return resource;
 
@@ -25,11 +44,8 @@ export class ResourceTracker {
       resource.traverse((node) => {
         if (node.geometry) this._addSingle(node.geometry, bucket);
         if (node.material) {
-          if (Array.isArray(node.material)) {
-            for (const mat of node.material) this._trackMaterial(mat, bucket);
-          } else {
-            this._trackMaterial(node.material, bucket);
-          }
+          const mats = Array.isArray(node.material) ? node.material : [node.material];
+          for (const mat of mats) this._trackMaterial(mat, bucket);
         }
       });
       return resource;
@@ -45,26 +61,7 @@ export class ResourceTracker {
   _trackMaterial(material, bucket) {
     if (!material) return material;
     this._addSingle(material, bucket);
-
-    for (const val of Object.values(material)) {
-      if (val instanceof THREE.Texture) {
-        this._addSingle(val, bucket);
-      }
-    }
-
-    if (material.uniforms && typeof material.uniforms === 'object') {
-      for (const uniform of Object.values(material.uniforms)) {
-        const val = uniform?.value;
-        if (val instanceof THREE.Texture) {
-          this._addSingle(val, bucket);
-        } else if (Array.isArray(val)) {
-          for (const item of val) {
-            if (item instanceof THREE.Texture) this._addSingle(item, bucket);
-          }
-        }
-      }
-    }
-
+    this._forEachMaterialTexture(material, (tex) => this._addSingle(tex, bucket));
     return material;
   }
 
@@ -90,9 +87,7 @@ export class ResourceTracker {
           const mats = Array.isArray(node.material) ? node.material : [node.material];
           for (const mat of mats) {
             this._untrack(mat);
-            for (const val of Object.values(mat)) {
-              if (val instanceof THREE.Texture) this._untrack(val);
-            }
+            this._forEachMaterialTexture(mat, (tex) => this._untrack(tex));
           }
         }
       });

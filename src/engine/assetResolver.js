@@ -5,52 +5,21 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { TGALoader } from 'three/addons/loaders/TGALoader.js';
+import engineSettings from '@/config/engineSettings.json';
+import { getStoredPublicHandle, storePublicHandle } from './fileHandleStore.js';
 
-const HANDLE_DB_NAME = 'lingpus_sst_fs_handles';
-const HANDLE_STORE_NAME = 'handles';
-const PUBLIC_DIR_KEY = 'public_save_dir';
+const RESOLVER_CFG = engineSettings.assetResolver;
 
-function openHandleDb() {
-  return new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') {
-      resolve(null);
-      return;
-    }
-    const req = indexedDB.open(HANDLE_DB_NAME, 1);
-    req.onupgradeneeded = () => {
-      req.result.createObjectStore(HANDLE_STORE_NAME);
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function getStoredPublicHandle() {
-  try {
-    const db = await openHandleDb();
-    if (!db) return null;
-    return await new Promise((resolve) => {
-      const tx = db.transaction(HANDLE_STORE_NAME, 'readonly');
-      const req = tx.objectStore(HANDLE_STORE_NAME).get(PUBLIC_DIR_KEY);
-      req.onsuccess = () => resolve(req.result ?? null);
-      req.onerror = () => resolve(null);
-    });
-  } catch {
-    return null;
-  }
-}
-
-async function storePublicHandle(handle) {
-  try {
-    const db = await openHandleDb();
-    if (!db || !handle) return;
-    await new Promise((resolve) => {
-      const tx = db.transaction(HANDLE_STORE_NAME, 'readwrite');
-      tx.objectStore(HANDLE_STORE_NAME).put(handle, PUBLIC_DIR_KEY);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    });
-  } catch {}
+function createEmptyManifest() {
+  return {
+    tree: {
+      name: RESOLVER_CFG.defaultRootName,
+      logicalPath: '',
+      folderRule: null,
+      directories: [],
+      files: [],
+    },
+  };
 }
 
 export class AssetResolver {
@@ -59,15 +28,7 @@ export class AssetResolver {
     this.resourceTracker = resourceTracker;
     this.config = config;
 
-    this.manifest = {
-      tree: {
-        name: 'public',
-        logicalPath: '',
-        folderRule: null,
-        directories: [],
-        files: [],
-      },
-    };
+    this.manifest = createEmptyManifest();
     this._assetIndex = new Map();
     this._dirIndex = new Map();
     this._eventSource = null;
@@ -76,7 +37,7 @@ export class AssetResolver {
     this._inFlightAssets = new Map();
 
     const dracoLoader = new DRACOLoader();
-    dracoLoader.setDecoderPath('/draco/');
+    dracoLoader.setDecoderPath(RESOLVER_CFG.dracoDecoderPath);
 
     this._gltfLoader = new GLTFLoader();
     this._gltfLoader.setDRACOLoader(dracoLoader);
@@ -95,7 +56,7 @@ export class AssetResolver {
 
   _connectLiveWatcher() {
     if (!import.meta.env.DEV || typeof window === 'undefined' || !window.EventSource) return;
-    this._eventSource = new window.EventSource('/__content-events');
+    this._eventSource = new window.EventSource(RESOLVER_CFG.eventsEndpoint);
     this._eventSource.onmessage = (e) => {
       try {
         this._applyManifest(JSON.parse(e.data));
@@ -117,17 +78,7 @@ export class AssetResolver {
   }
 
   _applyManifest(data) {
-    this.manifest = data?.tree
-      ? data
-      : {
-          tree: {
-            name: 'public',
-            logicalPath: '',
-            folderRule: null,
-            directories: [],
-            files: [],
-          },
-        };
+    this.manifest = data?.tree ? data : createEmptyManifest();
 
     this._assetIndex.clear();
     this._assetCache.clear();
@@ -154,7 +105,9 @@ export class AssetResolver {
   }
 
   async refreshManifest() {
-    const endpoint = import.meta.env.DEV ? '/__content-manifest' : '/content-manifest.json';
+    const endpoint = import.meta.env.DEV
+      ? RESOLVER_CFG.manifestDevEndpoint
+      : RESOLVER_CFG.manifestProdEndpoint;
     const res = await fetch(endpoint, { cache: 'no-store' });
     if (!res.ok) {
       throw new Error(`Failed to load content manifest (${res.status})`);
@@ -186,6 +139,47 @@ export class AssetResolver {
     return rules[folderRule].some((ext) => lower.endsWith(ext.toLowerCase()));
   }
 
+  async _loadByExtension(clean, url) {
+    const lower = clean.toLowerCase();
+    const bucket = `asset:${clean}`;
+
+    if (lower.endsWith('.glb') || lower.endsWith('.gltf')) {
+      const gltf = await this._gltfLoader.loadAsync(url);
+      this.resourceTracker?.track?.(gltf.scene, bucket);
+      return gltf;
+    }
+
+    const textureLoader = lower.endsWith('.hdr')
+      ? this._hdrLoader
+      : lower.endsWith('.exr')
+        ? this._exrLoader
+        : lower.endsWith('.tga')
+          ? this._tgaLoader
+          : /\.(png|jpe?g|webp)$/i.test(lower)
+            ? this._textureLoader
+            : null;
+
+    if (textureLoader) {
+      const tex = await textureLoader.loadAsync(url);
+      this.resourceTracker?.track?.(tex, bucket);
+      return tex;
+    }
+
+    if (lower.endsWith('.bin')) {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`Failed to fetch binary asset: ${url}`);
+      return res.arrayBuffer();
+    }
+
+    if (lower.endsWith('.prefab.json') || lower.endsWith('.scene.json')) {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`Failed to fetch JSON asset: ${url}`);
+      return res.json();
+    }
+
+    throw new Error(`Unsupported asset extension for "${clean}"`);
+  }
+
   async loadAsset(logicalPath) {
     const clean = this.normalizeLogicalPath(logicalPath);
     const meta = this.getAssetMeta(clean);
@@ -202,45 +196,10 @@ export class AssetResolver {
     }
 
     const url = `/${clean}`;
-    const lower = clean.toLowerCase();
-
-    const loadPromise = (async () => {
-      let result;
-      if (lower.endsWith('.glb') || lower.endsWith('.gltf')) {
-        const gltf = await this._gltfLoader.loadAsync(url);
-        this.resourceTracker?.track?.(gltf.scene, `asset:${clean}`);
-        result = gltf;
-      } else if (lower.endsWith('.hdr')) {
-        const tex = await this._hdrLoader.loadAsync(url);
-        this.resourceTracker?.track?.(tex, `asset:${clean}`);
-        result = tex;
-      } else if (lower.endsWith('.exr')) {
-        const tex = await this._exrLoader.loadAsync(url);
-        this.resourceTracker?.track?.(tex, `asset:${clean}`);
-        result = tex;
-      } else if (lower.endsWith('.tga')) {
-        const tex = await this._tgaLoader.loadAsync(url);
-        this.resourceTracker?.track?.(tex, `asset:${clean}`);
-        result = tex;
-      } else if (/\.(png|jpe?g|webp)$/i.test(lower)) {
-        const tex = await this._textureLoader.loadAsync(url);
-        this.resourceTracker?.track?.(tex, `asset:${clean}`);
-        result = tex;
-      } else if (lower.endsWith('.bin')) {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`Failed to fetch binary asset: ${url}`);
-        result = await res.arrayBuffer();
-      } else if (lower.endsWith('.prefab.json') || lower.endsWith('.scene.json')) {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`Failed to fetch JSON asset: ${url}`);
-        result = await res.json();
-      } else {
-        throw new Error(`Unsupported asset extension for "${clean}"`);
-      }
-
+    const loadPromise = this._loadByExtension(clean, url).then((result) => {
       this._assetCache.set(clean, result);
       return result;
-    })();
+    });
 
     this._inFlightAssets.set(clean, loadPromise);
     try {
@@ -262,11 +221,11 @@ export class AssetResolver {
     if (typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function') {
       const savedDirHandle = await getStoredPublicHandle();
       const pickerOptions = {
-        id: 'lingpus_sst_scene_save',
+        id: RESOLVER_CFG.savePickerId,
         suggestedName,
         types: [
           {
-            description: 'LingPusSST Scene (*.scene.json)',
+            description: RESOLVER_CFG.savePickerDescription,
             accept: { 'application/json': ['.scene.json'] },
           },
         ],
@@ -294,14 +253,13 @@ export class AssetResolver {
         } catch {}
       }
 
-      // Remember the chosen folder handle for subsequent Save As dialogs
       await storePublicHandle(fileHandle);
       return finalName;
     }
 
     // Fallback for browsers without showSaveFilePicker (e.g., Firefox)
     if (import.meta.env.DEV) {
-      const res = await fetch('/__scene/save', {
+      const res = await fetch(RESOLVER_CFG.sceneSaveEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ logicalPath: clean, data: sceneData }),

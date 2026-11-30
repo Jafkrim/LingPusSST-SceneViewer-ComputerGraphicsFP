@@ -1,11 +1,18 @@
 import * as THREE from 'three';
 import defaultUiSettings from '@/config/uiSettings.json';
+import hudSettings from '@/config/hudSettings.json';
+import { getUiScale } from '@/ui/panels/shared/domHelpers.js';
+import { readThemeToken } from '@/utils/themeColors.js';
 
-const AXES = Object.freeze([
-  { id: 'x', label: 'x', vec: new THREE.Vector3(1, 0, 0), token: '--axis-x' },
-  { id: 'y', label: 'y', vec: new THREE.Vector3(0, 1, 0), token: '--axis-y' },
-  { id: 'z', label: 'z', vec: new THREE.Vector3(0, 0, 1), token: '--axis-z' },
-]);
+const GIZMO_SETTINGS = hudSettings.viewportGizmo;
+const AXES = Object.freeze(
+  GIZMO_SETTINGS.axes.map((axis) => ({
+    id: axis.id,
+    label: axis.label,
+    vec: new THREE.Vector3(...axis.dir),
+    token: axis.token,
+  }))
+);
 
 export class ViewportGizmoPanel {
   constructor({ eventBus, pawnManager = null, config = defaultUiSettings }) {
@@ -26,12 +33,8 @@ export class ViewportGizmoPanel {
     this._invQuat = new THREE.Quaternion();
     this._tmpVec = new THREE.Vector3();
 
-    this._colors = {
-      '--axis-x': '#ff0000',
-      '--axis-y': '#00ff00',
-      '--axis-z': '#0000ff',
-    };
-
+    this._colors = {};
+    this._fontFamily = '';
     this._syncThemeColors();
 
     this._unsubs = [
@@ -46,30 +49,21 @@ export class ViewportGizmoPanel {
     };
   }
 
-  _getUiScale() {
-    const cssScale = parseFloat(
-      getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')
-    );
-    if (Number.isFinite(cssScale) && cssScale > 0) return cssScale;
-    return (Number(this.config.uiScale?.value ?? 100) || 100) / 100;
-  } 
-
   _syncThemeColors() {
-    const styles = getComputedStyle(document.documentElement);
-    for (const key of Object.keys(this._colors)) {
-      const val = styles.getPropertyValue(key).trim();
-      if (val) this._colors[key] = val;
+    for (const axis of AXES) {
+      this._colors[axis.token] = readThemeToken(axis.token);
     }
+    this._fontFamily = readThemeToken(GIZMO_SETTINGS.fontToken);
   }
 
   update() {
     if (!this.visible || !this.ctx) return;
 
     const cfg = this._getGizmoConfig();
-    const scale = this._getUiScale();
+    const scale = getUiScale(this.config);
     const dpr = 1;
 
-    const sizeLogical = Math.round(Number(cfg.sizePx ?? 84) * scale);
+    const sizeLogical = Math.round(Number(cfg.sizePx) * scale);
     const targetPx = Math.max(1, sizeLogical);
 
     if (
@@ -91,9 +85,9 @@ export class ViewportGizmoPanel {
 
     const cx = sizeLogical * 0.5;
     const cy = sizeLogical * 0.5;
-    const armLen = Number(cfg.armLengthPx ?? 26) * scale;
-    const labelOffset = Number(cfg.labelOffsetPx ?? 9) * scale;
-    const lineW = Number(cfg.lineWidthPx ?? 2.5) * scale;
+    const armLen = Number(cfg.armLengthPx) * scale;
+    const labelOffset = Number(cfg.labelOffsetPx) * scale;
+    const lineW = Number(cfg.lineWidthPx) * scale;
 
     const camera = this.pawnManager?.camera ?? null;
     if (camera) {
@@ -114,10 +108,9 @@ export class ViewportGizmoPanel {
       };
     });
 
-    // Depth sort back-to-front so nearer axes overlap cleanly
     projected.sort((a, b) => a.vz - b.vz);
 
-    ctx.font = `700 ${Math.round(12 * scale)}px ui-monospace, 'Cascadia Code', Consolas, monospace`;
+    ctx.font = `${GIZMO_SETTINGS.fontWeight} ${Math.round(GIZMO_SETTINGS.fontSizePx * scale)}px ${this._fontFamily}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineCap = 'round';
@@ -125,7 +118,6 @@ export class ViewportGizmoPanel {
     for (const axis of projected) {
       const color = this._colors[axis.token];
 
-      // Axis line segment (no bubble)
       ctx.beginPath();
       ctx.moveTo(cx, cy);
       ctx.lineTo(axis.ex, axis.ey);
@@ -133,7 +125,6 @@ export class ViewportGizmoPanel {
       ctx.lineWidth = lineW;
       ctx.stroke();
 
-      // Axis letter at tip
       ctx.fillStyle = color;
       ctx.fillText(axis.label, axis.lx, axis.ly);
     }

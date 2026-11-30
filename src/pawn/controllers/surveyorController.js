@@ -1,5 +1,29 @@
 import * as THREE from 'three';
+import cameraSettings from '@/config/cameraSettings.json';
+import { clamp } from '@/utils/math.js';
 import { BaseController } from './baseController.js';
+
+const CAM_DEFAULTS = cameraSettings.camera;
+const SURVEYOR_DEFAULTS = cameraSettings.surveyor;
+
+const DEFAULT_ACTIONS = {
+  flyEngage: 'camera.fly.engage',
+  orbitModifier: 'camera.orbit.modifier',
+  orbitRotate: 'camera.orbit.rotate',
+  orbitPan: 'camera.orbit.pan',
+  zoomIn: 'camera.zoomIn',
+  zoomOut: 'camera.zoomOut',
+  focus: 'camera.focus',
+  moveForward: 'camera.moveForward',
+  moveBackward: 'camera.moveBackward',
+  moveLeft: 'camera.moveLeft',
+  moveRight: 'camera.moveRight',
+  moveUp: 'camera.moveUp',
+  moveDown: 'camera.moveDown',
+  sprint: 'camera.sprint',
+  slow: 'camera.slow',
+  cancel: 'tool.cancel',
+};
 
 export class SurveyorController extends BaseController {
   constructor(options) {
@@ -10,169 +34,140 @@ export class SurveyorController extends BaseController {
     }
 
     this.config = {
-      actions: {
-        flyEngage: 'camera.fly.engage',
-        orbitModifier: 'camera.orbit.modifier',
-        orbitRotate: 'camera.orbit.rotate',
-        orbitPan: 'camera.orbit.pan',
-        zoomIn: 'camera.zoomIn',
-        zoomOut: 'camera.zoomOut',
-        focus: 'camera.focus',
-        moveForward: 'camera.moveForward',
-        moveBackward: 'camera.moveBackward',
-        moveLeft: 'camera.moveLeft',
-        moveRight: 'camera.moveRight',
-        moveUp: 'camera.moveUp',
-        moveDown: 'camera.moveDown',
-        sprint: 'camera.sprint',
-        slow: 'camera.slow',
-        cancel: 'tool.cancel',
-      },
+      ...SURVEYOR_DEFAULTS,
+      actions: { ...DEFAULT_ACTIONS },
       ...options.config,
-      ...(options.config.actions ? { actions: { ...options.config.actions } } : {}),
+      ...(options.config.actions ? { actions: { ...DEFAULT_ACTIONS, ...options.config.actions } } : {}),
     };
 
     this.target = null;
     this._selectedObjects = [];
     this.gizmoDragging = false;
 
-    this._yaw = 0;
-    this._pitch = 0;
-    this._roll = 0;
     this._flySession = false;
     this._focusGoal = null;
     this._orbitGoal = null;
-    this._euler = new THREE.Euler(0, 0, 0, 'YXZ');
     this._offset = new THREE.Vector3();
     this._spherical = new THREE.Spherical();
-    this._unsubs = [];
 
     this._syncAngles();
     this._bindEvents();
   }
 
-  _syncAngles() {
-    this._euler.setFromQuaternion(this.camera.quaternion, 'YXZ');
-    this._yaw = this._euler.y;
-    this._pitch = this._euler.x;
-    this._roll = this._euler.z;
-  }
-
-  _applyRotation() {
-    this._euler.set(this._pitch, this._yaw, this._roll, 'YXZ');
-    this.camera.quaternion.setFromEuler(this._euler);
-  }
-
   _bindEvents() {
     const a = this.config.actions;
 
-    this._unsubs.push(
-      this.eventBus.on('settings:cameraChanged', (patch = {}) => {
-        if (patch.surveyor) this.configure(patch.surveyor);
-      }),
-      this.eventBus.on('selection:changed', ({ objects, object, target, position } = {}) => {
-        const list = Array.isArray(objects)
-          ? objects
-          : (object ?? target)
-            ? [object ?? target]
-            : [];
-        this._selectedObjects = list;
-        const pos = list.length > 1
+    this._listen('settings:cameraChanged', (patch = {}) => {
+      if (patch.surveyor) this.configure(patch.surveyor);
+    });
+
+    this._listen('selection:changed', ({ objects, object, target, position } = {}) => {
+      const list = Array.isArray(objects)
+        ? objects
+        : (object ?? target)
+          ? [object ?? target]
+          : [];
+      this._selectedObjects = list;
+      const pos =
+        list.length > 1
           ? this._resolveSelectionCentroid()
           : (position ?? this._resolveSelectionCentroid());
-        this.setTarget(pos);
-        if (this.active) this._syncCursorAndLock();
-      }),
-      this.eventBus.on('scene:selectionChanged', ({ objects, object } = {}) => {
-        const list = Array.isArray(objects)
-          ? objects
-          : object
-            ? [object]
-            : [];
-        this._selectedObjects = list;
-        this.setTarget(this._resolveSelectionCentroid());
-        if (this.active) this._syncCursorAndLock();
-      }),
-      this.eventBus.on('selection:cleared', () => {
-        this._selectedObjects = [];
+      this.setTarget(pos);
+      if (this.active) this._syncCursorAndLock();
+    });
+
+    this._listen('scene:selectionChanged', ({ objects, object } = {}) => {
+      const list = Array.isArray(objects) ? objects : object ? [object] : [];
+      this._selectedObjects = list;
+      this.setTarget(this._resolveSelectionCentroid());
+      if (this.active) this._syncCursorAndLock();
+    });
+
+    this._listen('selection:cleared', () => {
+      this._selectedObjects = [];
+      this.clearTarget();
+      if (this.active) this._syncCursorAndLock();
+    });
+
+    this._listen('entity:transformUpdated', ({ target, object } = {}) => {
+      const updated = target ?? object;
+      if (updated && this._selectedObjects.includes(updated)) {
+        const pos = this._resolveSelectionCentroid();
+        if (pos) this.setTarget(pos);
+      }
+    });
+
+    this._listen('camera:activeCameraChanged', ({ camera: nextCam } = {}) => {
+      if (nextCam) {
+        this.camera = nextCam;
+        this._syncAngles();
+      }
+    });
+
+    this._listen('input:action:down', ({ action } = {}) => {
+      if (!this.active) return;
+
+      if (action === a.flyEngage) {
+        if (!this._isOrbitModifierActive()) {
+          this._flySession = true;
+        }
+        this._syncCursorAndLock();
+      } else if (
+        action === a.orbitModifier ||
+        action === a.orbitRotate ||
+        action === a.orbitPan
+      ) {
+        if (action === a.orbitRotate && this._selectedObjects.length > 0) {
+          const pivot = this._resolveSelectionCentroid();
+          if (pivot) this.setTarget(pivot);
+        }
+        this._syncCursorAndLock();
+      } else if (action === a.focus && this.target) {
+        this._focusTarget();
+      } else if (action === a.cancel) {
         this.clearTarget();
-        if (this.active) this._syncCursorAndLock();
-      }),
-      this.eventBus.on('entity:transformUpdated', ({ target, object } = {}) => {
-        const updated = target ?? object;
-        if (updated && this._selectedObjects.includes(updated)) {
-          const pos = this._resolveSelectionCentroid();
-          if (pos) this.setTarget(pos);
-        }
-      }),
-      this.eventBus.on('camera:activeCameraChanged', ({ camera: nextCam } = {}) => {
-        if (nextCam) {
-          this.camera = nextCam;
-          this._syncAngles();
-        }
-      }),
-      this.eventBus.on('input:action:down', ({ action } = {}) => {
-        if (!this.active) return;
+        this._flySession = false;
+        this._syncCursorAndLock();
+      }
+    });
 
-        if (action === a.flyEngage) {
-          if (!this._isOrbitModifierActive()) {
-            this._flySession = true;
-          }
-          this._syncCursorAndLock();
-        } else if (
-          action === a.orbitModifier ||
-          action === a.orbitRotate ||
-          action === a.orbitPan
-        ) {
-          if (action === a.orbitRotate && this._selectedObjects.length > 0) {
-            const pivot = this._resolveSelectionCentroid();
-            if (pivot) this.setTarget(pivot);
-          }
-          this._syncCursorAndLock();
-        } else if (action === a.focus && this.target) {
-          this._focusTarget();
-        } else if (action === a.cancel) {
-          this.clearTarget();
-          this._flySession = false;
-          this._syncCursorAndLock();
-        }
-      }),
-      this.eventBus.on('input:action:up', ({ action } = {}) => {
-        if (!this.active) return;
+    this._listen('input:action:up', ({ action } = {}) => {
+      if (!this.active) return;
 
-        if (action === a.flyEngage) {
-          this._flySession = false;
-          this._syncCursorAndLock();
-        } else if (
-          action === a.orbitModifier ||
-          action === a.orbitRotate ||
-          action === a.orbitPan
-        ) {
-          this._syncCursorAndLock();
-        }
-      }),
-      this.eventBus.on('input:wheel', ({ deltaY = 0, ctrlKey = false, altKey = false } = {}) => {
-        if (!this.active || this._isFlyActive() || this.gizmoDragging || deltaY === 0) return;
+      if (action === a.flyEngage) {
+        this._flySession = false;
+        this._syncCursorAndLock();
+      } else if (
+        action === a.orbitModifier ||
+        action === a.orbitRotate ||
+        action === a.orbitPan
+      ) {
+        this._syncCursorAndLock();
+      }
+    });
 
-        if (!this.target) return;
-        const isAltOrPinch = this._isOrbitModifierActive() || altKey || ctrlKey;
-        if (!isAltOrPinch) return;
+    this._listen('input:wheel', ({ deltaY = 0, ctrlKey = false, altKey = false } = {}) => {
+      if (!this.active || this._isFlyActive() || this.gizmoDragging || deltaY === 0) return;
+      if (!this.target) return;
 
-        if (this.camera.isOrthographicCamera) {
-          const factor = deltaY > 0 ? 1.12 : 1 / 1.12;
-          this.camera.left *= factor;
-          this.camera.right *= factor;
-          this.camera.top *= factor;
-          this.camera.bottom *= factor;
-          this.camera.updateProjectionMatrix();
-          return;
-        }
+      const isAltOrPinch = this._isOrbitModifierActive() || altKey || ctrlKey;
+      if (!isAltOrPinch) return;
 
-        const mult = this._getOrbitSpeedMultiplier();
-        const stepFactor = Math.pow(this.config.dollySpeed, mult);
-        this._dollyTarget(deltaY > 0 ? stepFactor : 1 / stepFactor);
-      })
-    );
+      if (this.camera.isOrthographicCamera) {
+        const orthoStep = this.config.orthoWheelFactor;
+        const factor = deltaY > 0 ? orthoStep : 1 / orthoStep;
+        this.camera.left *= factor;
+        this.camera.right *= factor;
+        this.camera.top *= factor;
+        this.camera.bottom *= factor;
+        this.camera.updateProjectionMatrix();
+        return;
+      }
+
+      const mult = this._getOrbitSpeedMultiplier();
+      const stepFactor = Math.pow(this.config.dollySpeed, mult);
+      this._dollyTarget(deltaY > 0 ? stepFactor : 1 / stepFactor);
+    });
   }
 
   setTarget(targetPos) {
@@ -207,17 +202,8 @@ export class SurveyorController extends BaseController {
     return Boolean(this.inputManager.isActionActive(this.config.actions.orbitModifier));
   }
 
-  _getSpeedMultiplier() {
-    const a = this.config.actions;
-    let mult = 1;
-    if (this.inputManager.isActionActive(a.sprint)) mult *= this.config.sprintMultiplier;
-    if (this.inputManager.isActionActive(a.slow)) mult *= this.config.slowMultiplier;
-    return mult;
-  }
-
   _getOrbitSpeedMultiplier() {
-    const a = this.config.actions;
-    return this.inputManager.isActionActive(a.sprint) ? this.config.sprintMultiplier : 1;
+    return this._getMoveSpeedMultiplier(false);
   }
 
   _isOrbitNavigating() {
@@ -265,7 +251,7 @@ export class SurveyorController extends BaseController {
     const maxPitch = THREE.MathUtils.degToRad(this.config.maxPitchDeg);
 
     this._yaw -= moveX * speed;
-    this._pitch = THREE.MathUtils.clamp(this._pitch - moveY * speed, minPitch, maxPitch);
+    this._pitch = clamp(this._pitch - moveY * speed, minPitch, maxPitch);
 
     this._applyRotation();
   }
@@ -278,7 +264,7 @@ export class SurveyorController extends BaseController {
     this._spherical.setFromVector3(this._offset);
 
     this._spherical.theta -= moveX * this.config.orbitSpeed;
-    this._spherical.phi = THREE.MathUtils.clamp(
+    this._spherical.phi = clamp(
       this._spherical.phi - moveY * this.config.orbitSpeed,
       minPhi,
       maxPhi
@@ -313,20 +299,13 @@ export class SurveyorController extends BaseController {
   _dollyTarget(factor) {
     this._orbitGoal = null;
     this._offset.subVectors(this.camera.position, this.target);
-    const nextDist = THREE.MathUtils.clamp(
+    const nextDist = clamp(
       this._offset.length() * factor,
       this.config.minDistance,
       this.config.maxDistance
     );
     this._offset.setLength(nextDist);
     this.camera.position.copy(this.target).add(this._offset);
-  }
-
-  _resolveObjectWorldPos(obj) {
-    if (!obj) return null;
-    obj.updateWorldMatrix(true, false);
-    const out = new THREE.Vector3();
-    return obj.getWorldPosition(out);
   }
 
   _resolveSelectionCentroid() {
@@ -359,68 +338,74 @@ export class SurveyorController extends BaseController {
     if (latestPos) this.setTarget(latestPos);
     if (!this.target) return;
 
-    const baseDist = Number(this.config.defaultFocusDistance ?? 5);
+    const baseDist = Number(this.config.defaultFocusDistance ?? SURVEYOR_DEFAULTS.defaultFocusDistance);
     const groupRadius = this._resolveSelectionRadius(this.target);
     const focusDist = Math.max(
       this.config.minDistance,
       baseDist,
-      groupRadius * 2.2
+      groupRadius * this.config.multiFocusRadiusMultiplier
     );
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
     const goalPos = this.target.clone().addScaledVector(forward, -focusDist);
 
     let goalHalfH = null;
     if (this.camera.isOrthographicCamera) {
-      goalHalfH = focusDist * Math.tan(THREE.MathUtils.degToRad((this.camera.fov || 60) * 0.5));
+      goalHalfH =
+        focusDist *
+        Math.tan(THREE.MathUtils.degToRad((this.camera.fov || CAM_DEFAULTS.fov) * 0.5));
     }
 
     this._focusGoal = { pos: goalPos, halfH: goalHalfH };
+  }
+
+  _updateFocusTransition(dt, isFly) {
+    if (!this._focusGoal) return;
+    if (isFly || this._isOrbitNavigating() || this.gizmoDragging) {
+      this._focusGoal = null;
+      return;
+    }
+
+    const smoothSpeed = Math.max(1, Number(this.config.focusSmoothSpeed ?? SURVEYOR_DEFAULTS.focusSmoothSpeed));
+    const alpha = 1 - Math.exp(-smoothSpeed * dt);
+    this.camera.position.lerp(this._focusGoal.pos, alpha);
+
+    if (this.camera.isOrthographicCamera && typeof this._focusGoal.halfH === 'number') {
+      const minAspect = CAM_DEFAULTS.minAspect;
+      const aspect = Math.max(minAspect, this.camera.right / Math.max(minAspect, this.camera.top));
+      const currHalfH = Math.abs(this.camera.top);
+      const nextHalfH = THREE.MathUtils.lerp(currHalfH, this._focusGoal.halfH, alpha);
+      this.camera.left = -nextHalfH * aspect;
+      this.camera.right = nextHalfH * aspect;
+      this.camera.top = nextHalfH;
+      this.camera.bottom = -nextHalfH;
+      this.camera.updateProjectionMatrix();
+    }
+
+    if (this.camera.position.distanceToSquared(this._focusGoal.pos) < this.config.focusSnapEpsilonSq) {
+      this.camera.position.copy(this._focusGoal.pos);
+      this._focusGoal = null;
+    }
   }
 
   update(dt) {
     if (!this.active) return;
 
     const isFly = this._isFlyActive();
-
-    if (this._focusGoal) {
-      if (isFly || this._isOrbitNavigating() || this.gizmoDragging) {
-        this._focusGoal = null;
-      } else {
-        const smoothSpeed = Math.max(1, Number(this.config.focusSmoothSpeed ?? 12));
-        const alpha = 1 - Math.exp(-smoothSpeed * dt);
-        this.camera.position.lerp(this._focusGoal.pos, alpha);
-
-        if (this.camera.isOrthographicCamera && typeof this._focusGoal.halfH === 'number') {
-          const aspect = Math.max(0.01, this.camera.right / Math.max(0.01, this.camera.top));
-          const currHalfH = Math.abs(this.camera.top);
-          const nextHalfH = THREE.MathUtils.lerp(currHalfH, this._focusGoal.halfH, alpha);
-          this.camera.left = -nextHalfH * aspect;
-          this.camera.right = nextHalfH * aspect;
-          this.camera.top = nextHalfH;
-          this.camera.bottom = -nextHalfH;
-          this.camera.updateProjectionMatrix();
-        }
-
-        if (this.camera.position.distanceToSquared(this._focusGoal.pos) < 1e-5) {
-          this.camera.position.copy(this._focusGoal.pos);
-          this._focusGoal = null;
-        }
-      }
-    }
-        
+    this._updateFocusTransition(dt, isFly);
     this._updateFovZoom(dt, isFly);
 
     const pinchDelta = this.inputManager.delta?.pinch ?? 0;
     if (!isFly && this.target && pinchDelta !== 0) {
       const mult = this._getOrbitSpeedMultiplier();
-      const stepFactor = Math.pow(this.config.dollySpeed, mult * (Math.abs(pinchDelta) / 40));
+      const stepFactor = Math.pow(
+        this.config.dollySpeed,
+        mult * (Math.abs(pinchDelta) / this.config.pinchDivisor)
+      );
       this._dollyTarget(pinchDelta < 0 ? stepFactor : 1 / stepFactor);
     }
 
     this._syncAngles();
-    if (Math.abs(this._roll) > 1e-4) {
-      this._roll *= Math.exp(-this.config.rollRecoverySpeed * dt);
-      if (Math.abs(this._roll) <= 1e-4) this._roll = 0;
+    if (this._recoverRoll(dt)) {
       this._applyRotation();
     }
 
@@ -447,16 +432,14 @@ export class SurveyorController extends BaseController {
 
       if (move.lengthSq() > 0) {
         move.normalize();
-        const speed = this.config.moveSpeed * this._getSpeedMultiplier();
+        const speed = this.config.moveSpeed * this._getMoveSpeedMultiplier(true);
         this.camera.position.addScaledVector(move, speed * dt);
       }
       return;
     }
 
     // 2. Orbit mode
-    // 2. Orbit mode
     if (this.gizmoDragging) return;
-    if (moveX === 0 && moveY === 0) return;
     if (moveX === 0 && moveY === 0) return;
 
     if (this.inputManager.isActionActive(a.orbitRotate)) {
@@ -466,11 +449,5 @@ export class SurveyorController extends BaseController {
     } else if (this.inputManager.isActionActive(a.orbitPan)) {
       this._pan(moveX, moveY);
     }
-  }
-
-  dispose() {
-    super.dispose();
-    for (const unsub of this._unsubs) unsub();
-    this._unsubs = [];
   }
 }

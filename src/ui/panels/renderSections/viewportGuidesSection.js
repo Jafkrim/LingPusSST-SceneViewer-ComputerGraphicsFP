@@ -1,13 +1,9 @@
 import defaultUiSettings from '@/config/uiSettings.json';
+import hudSettings from '@/config/hudSettings.json';
 
-export const title = 'Viewport Guides';
+const VG_CFG = hudSettings.renderSections.viewportGuides;
 
-const GUIDE_ITEMS = [
-  { key: 'grid', label: 'Grid' },
-  { key: 'axisX', label: 'Axis X' },
-  { key: 'axisY', label: 'Axis Y' },
-  { key: 'axisZ', label: 'Axis Z' },
-];
+export const title = VG_CFG.title;
 
 export function createSection({ eventBus, config = defaultUiSettings }) {
   let guides = {
@@ -26,7 +22,7 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
   heading.textContent = title;
   el.appendChild(heading);
 
-  for (const item of GUIDE_ITEMS) {
+  for (const item of VG_CFG.items) {
     const row = document.createElement('label');
     row.className = 'hud-ed__check-row';
 

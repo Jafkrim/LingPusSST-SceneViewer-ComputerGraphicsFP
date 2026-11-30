@@ -1,32 +1,40 @@
 import * as THREE from 'three';
+import previewSettings from '@/config/previewSettings.json';
+import { clamp } from '@/utils/math.js';
 
-const PREVIEW_EXTENSIONS = new Set([
-  '.glb',
-  '.gltf',
-  '.prefab.json',
-  '.hdr',
-  '.exr',
-  '.tga',
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.webp',
+const CFG = previewSettings.assetPreview;
+const ALL_PREVIEW_EXTENSIONS = new Set([
+  ...CFG.kinds.model,
+  ...CFG.kinds.prefab,
+  ...CFG.kinds.texture,
+  ...CFG.kinds.webImage,
 ]);
 
 function getMatchingExt(logicalPath = '') {
   const lower = String(logicalPath).toLowerCase();
-  for (const ext of PREVIEW_EXTENSIONS) {
+  for (const ext of ALL_PREVIEW_EXTENSIONS) {
     if (lower.endsWith(ext)) return ext;
   }
   return null;
 }
 
 export class AssetPreviewRenderer {
-  constructor({ assetResolver, resolution = 160, uiScale = 1, maxCacheEntries = 240 } = {}) {
+  constructor({
+    assetResolver,
+    resolution = CFG.defaultResolutionPx,
+    uiScale = 1,
+    maxCacheEntries = CFG.cache.defaultMaxEntries,
+  } = {}) {
     this.assetResolver = assetResolver;
-    this.baseResolution = Math.max(64, Number(resolution) || 160);
-    this.uiScale = Math.max(0.5, Number(uiScale) || 1);
-    this.maxCacheEntries = Math.max(32, Number(maxCacheEntries) || 240);
+    this.baseResolution = Math.max(
+      CFG.minResolutionPx,
+      Number(resolution) || CFG.defaultResolutionPx
+    );
+    this.uiScale = Math.max(CFG.minUiScale, Number(uiScale) || 1);
+    this.maxCacheEntries = Math.max(
+      CFG.cache.minEntries,
+      Number(maxCacheEntries) || CFG.cache.defaultMaxEntries
+    );
 
     const dims = this._computeTargetDimensions();
     this.width = dims.width;
@@ -48,16 +56,17 @@ export class AssetPreviewRenderer {
   }
 
   _computeTargetDimensions() {
+    const { minWidthPx, maxWidthPx, minHeightPx, widthStepPx, aspectRatio } = CFG.size;
     const scaled = Math.round(this.baseResolution * this.uiScale);
-    const width = Math.min(384, Math.max(72, Math.round(scaled / 8) * 8));
+    const width = clamp(Math.round(scaled / widthStepPx) * widthStepPx, minWidthPx, maxWidthPx);
     return {
       width,
-      height: Math.max(54, Math.round(width * 0.75)),
+      height: Math.max(minHeightPx, Math.round(width * aspectRatio)),
     };
   }
 
   setUiScale(scale) {
-    const nextScale = Math.max(0.5, Number(scale) || 1);
+    const nextScale = Math.max(CFG.minUiScale, Number(scale) || 1);
     const prevWidth = this.width;
     this.uiScale = nextScale;
     const { width, height } = this._computeTargetDimensions();
@@ -77,8 +86,8 @@ export class AssetPreviewRenderer {
       this._2dCanvas.height = this.height;
     }
 
-    // Jika resolusi target naik signifikan (mis. 80% -> 160%), bersihkan cache beresolusi rendah
-    if (width > prevWidth * 1.15) {
+    // Invalidate lower-resolution thumbnails when target preview size grows significantly
+    if (width > prevWidth * CFG.cache.resolutionGrowthInvalidation) {
       this.clearCache();
       return true;
     }
@@ -108,35 +117,47 @@ export class AssetPreviewRenderer {
   _ensureRenderer() {
     if (this._renderer) return;
 
+    const rCfg = CFG.renderer;
     this._renderer = new THREE.WebGLRenderer({
-      antialias: false,
-      alpha: true,
-      preserveDrawingBuffer: true,
-      powerPreference: 'low-power',
+      antialias: rCfg.antialias,
+      alpha: rCfg.alpha,
+      preserveDrawingBuffer: rCfg.preserveDrawingBuffer,
+      powerPreference: rCfg.powerPreference,
     });
-    this._renderer.setPixelRatio(1);
+    this._renderer.setPixelRatio(rCfg.pixelRatio);
     this._renderer.setSize(this.width, this.height, false);
     this._renderer.outputColorSpace = THREE.SRGBColorSpace;
     this._renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this._renderer.toneMappingExposure = 1.0;
+    this._renderer.toneMappingExposure = rCfg.toneMappingExposure;
 
-    // 3D Stage for GLB / GLTF / Prefabs
+    // 3D stage for GLB / GLTF / Prefabs
+    const lightsCfg = CFG.lights;
     this._scene = new THREE.Scene();
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x262a33, 1.35);
-    const key = new THREE.DirectionalLight(0xffffff, 1.6);
-    key.position.set(4, 7, 5);
-    const rim = new THREE.DirectionalLight(0x8ab4f8, 0.65);
-    rim.position.set(-5, 3, -4);
+    const hemi = new THREE.HemisphereLight(
+      lightsCfg.hemisphere.skyColor,
+      lightsCfg.hemisphere.groundColor,
+      lightsCfg.hemisphere.intensity
+    );
+    const key = new THREE.DirectionalLight(lightsCfg.key.color, lightsCfg.key.intensity);
+    key.position.set(...lightsCfg.key.position);
+    const rim = new THREE.DirectionalLight(lightsCfg.rim.color, lightsCfg.rim.intensity);
+    rim.position.set(...lightsCfg.rim.position);
     this._scene.add(hemi, key, rim);
 
-    this._camera = new THREE.PerspectiveCamera(38, this.width / this.height, 0.01, 500);
+    const camCfg = CFG.camera;
+    this._camera = new THREE.PerspectiveCamera(
+      camCfg.fovDeg,
+      this.width / this.height,
+      camCfg.near,
+      camCfg.far
+    );
 
-    // Fullscreen Quad Stage for HDR / EXR / TGA
+    // Fullscreen quad stage for HDR / EXR / TGA
     this._quadScene = new THREE.Scene();
     this._quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this._quadMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(2, 2),
-      new THREE.MeshBasicMaterial({ color: 0xffffff })
+      new THREE.MeshBasicMaterial({ color: CFG.textureQuadTintColor })
     );
     this._quadScene.add(this._quadMesh);
   }
@@ -178,7 +199,7 @@ export class AssetPreviewRenderer {
         this._inFlight.delete(job.logicalPath);
       }
       batchCount += 1;
-      if (batchCount >= 3 && this._queue.length > 0) {
+      if (batchCount >= CFG.queue.framesBatchSize && this._queue.length > 0) {
         batchCount = 0;
         await new Promise((r) => requestAnimationFrame(r));
       }
@@ -216,31 +237,32 @@ export class AssetPreviewRenderer {
     const ext = getMatchingExt(logicalPath);
     if (!ext) return null;
 
-    if (ext === '.png' || ext === '.jpg' || ext === '.jpeg' || ext === '.webp') {
+    if (CFG.kinds.webImage.includes(ext)) {
       return this._renderWebImage(this.assetResolver.resolveUrl(logicalPath));
     }
 
     this._ensureRenderer();
+    const { mimeType, quality } = CFG.output;
 
-    if (ext === '.hdr' || ext === '.exr' || ext === '.tga') {
+    if (CFG.kinds.texture.includes(ext)) {
       const tex = await this.assetResolver.loadAsset(logicalPath);
       if (!tex) return null;
       this._quadMesh.material.map = tex;
       this._quadMesh.material.needsUpdate = true;
       this._renderer.clear();
       this._renderer.render(this._quadScene, this._quadCamera);
-      const url = this._renderer.domElement.toDataURL('image/webp', 0.78);
+      const url = this._renderer.domElement.toDataURL(mimeType, quality);
       this._quadMesh.material.map = null;
       return url;
     }
 
     let subject = null;
     let prevParent = null;
-    if (ext === '.glb' || ext === '.gltf') {
+    if (CFG.kinds.model.includes(ext)) {
       const gltf = await this.assetResolver.loadAsset(logicalPath);
       subject = gltf?.scene ?? null;
       prevParent = subject?.parent ?? null;
-    } else if (ext === '.prefab.json') {
+    } else if (CFG.kinds.prefab.includes(ext)) {
       const prefabJson = await this.assetResolver.loadAsset(logicalPath);
       subject = await this._buildPrefabRoot(prefabJson);
     }
@@ -254,22 +276,23 @@ export class AssetPreviewRenderer {
       const box = new THREE.Box3().setFromObject(subject);
       if (box.isEmpty()) return null;
 
+      const camCfg = CFG.camera;
       const center = box.getCenter(new THREE.Vector3());
       const sphere = box.getBoundingSphere(new THREE.Sphere());
-      const radius = Math.max(0.05, sphere.radius);
+      const radius = Math.max(camCfg.minSubjectRadius, sphere.radius);
       const fovRad = THREE.MathUtils.degToRad(this._camera.fov);
-      const dist = (radius / Math.sin(fovRad * 0.5)) * 1.25;
+      const dist = (radius / Math.sin(fovRad * 0.5)) * camCfg.distanceMargin;
 
-      const dir = new THREE.Vector3(0.75, 0.55, 0.85).normalize();
+      const dir = new THREE.Vector3(...camCfg.viewDirection).normalize();
       this._camera.position.copy(center).addScaledVector(dir, dist);
-      this._camera.near = Math.max(0.001, dist * 0.01);
-      this._camera.far = Math.max(100, dist * 10);
+      this._camera.near = Math.max(camCfg.minNear, dist * camCfg.nearDistanceFactor);
+      this._camera.far = Math.max(camCfg.minFar, dist * camCfg.farDistanceFactor);
       this._camera.updateProjectionMatrix();
       this._camera.lookAt(center);
 
       this._renderer.clear();
       this._renderer.render(this._scene, this._camera);
-      return this._renderer.domElement.toDataURL('image/webp', 0.78);
+      return this._renderer.domElement.toDataURL(mimeType, quality);
     } finally {
       this._scene.remove(subject);
       if (prevParent) prevParent.add(subject);
@@ -306,7 +329,7 @@ export class AssetPreviewRenderer {
         const x = Math.round((this.width - w) * 0.5);
         const y = Math.round((this.height - h) * 0.5);
         ctx.drawImage(img, x, y, w, h);
-        resolve(this._2dCanvas.toDataURL('image/webp', 0.78));
+        resolve(this._2dCanvas.toDataURL(CFG.output.mimeType, CFG.output.quality));
       };
       img.onerror = () => resolve(null);
       img.src = url;

@@ -1,0 +1,23 @@
+{
+  "clock": {
+    "timeScale": 1,
+    "minTimeScale": 0,
+    "maxTimeScale": 10000,
+    "paused": false
+  },
+  "calendar": {
+    "hoursPerDay": 24,
+    "dayLengthRealSeconds": 1200,
+    "startTimeOfDayHours": 12,
+    "startDayIndex": 0
+  },
+  "dayNight": {
+    "enabled": false,
+    "sunriseHour": 6,
+    "sunsetHour": 18,
+    "peakElevationDeg": 70,
+    "azimuthAtSunriseDeg": 90,
+    "driveSunLight": true,
+    "driveMoonLight": false
+  }
+}

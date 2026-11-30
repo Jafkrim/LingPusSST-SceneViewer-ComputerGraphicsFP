@@ -1,10 +1,10 @@
 import * as THREE from 'three';
+import guideSettings from '@/config/guideSettings.json';
+import { readThemeColor } from '@/utils/themeColors.js';
 
-function readThemeColor(cssVar, fallbackHex) {
-  if (typeof window === 'undefined') return new THREE.Color(fallbackHex);
-  const raw = getComputedStyle(document.documentElement).getPropertyValue(cssVar).trim();
-  return new THREE.Color(raw || fallbackHex);
-}
+const GIZMO_CFG = guideSettings.gizmoGuides;
+const GEOM_CFG = GIZMO_CFG.geometry;
+const TOKEN_CFG = GIZMO_CFG.tokens;
 
 export class GizmoGuides {
   constructor({ scene, eventBus, config = {} }) {
@@ -12,12 +12,12 @@ export class GizmoGuides {
 
     this.scene = scene;
     this.eventBus = eventBus ?? null;
-    this.config = config;
+    this.config = { ...GIZMO_CFG, ...config };
 
     this.root = new THREE.Group();
-    this.root.name = 'TransformGizmoRoot';
+    this.root.name = this.config.rootName;
     this.root.visible = false;
-    this.root.renderOrder = 999;
+    this.root.renderOrder = this.config.renderOrder;
     this.root.userData.isViewportGuide = true;
     this.root.userData.excludeFromHierarchy = true;
     this.scene.add(this.root);
@@ -34,17 +34,17 @@ export class GizmoGuides {
     );
 
     this._pickables = [];
-    this._handleMeshes = new Map(); // handleId -> Array<{ mesh, baseOpacity, isPlane }>
+    this._handleMeshes = new Map();
     this._hoveredHandle = null;
     this._activeHandle = null;
     this._mode = 'none';
 
     this._colors = {
-      x: new THREE.Color('#ff0000'),
-      y: new THREE.Color('#00ff00'),
-      z: new THREE.Color('#0000ff'),
-      center: new THREE.Color('#e6e6e6'),
-      hover: new THREE.Color('#ffbe3b'),
+      x: readThemeColor(TOKEN_CFG.x),
+      y: readThemeColor(TOKEN_CFG.y),
+      z: readThemeColor(TOKEN_CFG.z),
+      center: readThemeColor(TOKEN_CFG.center),
+      hover: readThemeColor(TOKEN_CFG.hover),
     };
 
     this._buildAllHandles();
@@ -69,7 +69,7 @@ export class GizmoGuides {
   }
 
   _registerPart(group, mesh, handleId, baseOpacity = 1, isPlane = false) {
-    mesh.renderOrder = 999;
+    mesh.renderOrder = this.config.renderOrder;
     mesh.userData.gizmoHandle = handleId;
     mesh.userData.isViewportGuide = true;
     mesh.userData.excludeFromHierarchy = true;
@@ -82,65 +82,100 @@ export class GizmoGuides {
     this._handleMeshes.get(handleId).push({ mesh, baseOpacity, isPlane });
   }
 
-  _buildAllHandles() {
-    const planeOpacity = Number(this.config.planeOpacity ?? 0.28);
-
-    const axes = [
-      { id: 'X', dir: new THREE.Vector3(1, 0, 0), rot: new THREE.Euler(0, 0, -Math.PI / 2) },
-      { id: 'Y', dir: new THREE.Vector3(0, 1, 0), rot: new THREE.Euler(0, 0, 0) },
-      { id: 'Z', dir: new THREE.Vector3(0, 0, 1), rot: new THREE.Euler(Math.PI / 2, 0, 0) },
-    ];
-
-    // --- 1. TRANSLATE (Arrows + 3 Dual-Axis Plane Squares + Center Sphere) ---
-    const tGroup = this._modeGroups.translate;
-    const shaftGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.78, 12);
-    const coneGeo = new THREE.ConeGeometry(0.068, 0.22, 16);
-    const hitCylGeo = new THREE.CylinderGeometry(0.085, 0.085, 0.96, 8);
-
+  _buildAxisHandles(group, axes, shaftGeo, tipGeo, tipOffset, hitCylGeo) {
     for (const ax of axes) {
-      const shaft = new THREE.Mesh(shaftGeo, this._makeMat(this._colors[ax.id.toLowerCase()]));
+      const axisColor = this._colors[ax.id.toLowerCase()];
+
+      const shaft = new THREE.Mesh(shaftGeo, this._makeMat(axisColor));
       shaft.rotation.copy(ax.rot);
-      shaft.position.copy(ax.dir).multiplyScalar(0.42);
-      this._registerPart(tGroup, shaft, ax.id, 1);
+      shaft.position.copy(ax.dir).multiplyScalar(GEOM_CFG.shaftOffset);
+      this._registerPart(group, shaft, ax.id, 1);
 
-      const cone = new THREE.Mesh(coneGeo, this._makeMat(this._colors[ax.id.toLowerCase()]));
-      cone.rotation.copy(ax.rot);
-      cone.position.copy(ax.dir).multiplyScalar(0.9);
-      this._registerPart(tGroup, cone, ax.id, 1);
+      const tip = new THREE.Mesh(tipGeo, this._makeMat(axisColor));
+      if (ax.rotateTip) tip.rotation.copy(ax.rot);
+      tip.position.copy(ax.dir).multiplyScalar(tipOffset);
+      this._registerPart(group, tip, ax.id, 1);
 
-      const hit = new THREE.Mesh(hitCylGeo, this._makeMat(this._colors.center, 0.001));
+      const hit = new THREE.Mesh(hitCylGeo, this._makeMat(this._colors.center, this.config.hitProxyOpacity));
       hit.rotation.copy(ax.rot);
-      hit.position.copy(ax.dir).multiplyScalar(0.52);
-      this._registerPart(tGroup, hit, ax.id, 0.001);
+      hit.position.copy(ax.dir).multiplyScalar(GEOM_CFG.hitOffset);
+      this._registerPart(group, hit, ax.id, this.config.hitProxyOpacity);
     }
+  }
 
-    const planes = [
-      { id: 'XY', pos: [0.24, 0.24, 0], rot: [0, 0, 0], colorKey: 'z' },
-      { id: 'YZ', pos: [0, 0.24, 0.24], rot: [0, Math.PI / 2, 0], colorKey: 'x' },
-      { id: 'XZ', pos: [0.24, 0, 0.24], rot: [-Math.PI / 2, 0, 0], colorKey: 'y' },
-    ];
-    const planeGeo = new THREE.PlaneGeometry(0.24, 0.24);
+  _buildDualPlanes(group, planes, planeGeo, planeOpacity) {
     for (const pl of planes) {
-      const mesh = new THREE.Mesh(
-        planeGeo,
-        this._makeMat(this._colors[pl.colorKey], planeOpacity)
-      );
+      const mesh = new THREE.Mesh(planeGeo, this._makeMat(this._colors[pl.colorKey], planeOpacity));
       mesh.position.set(...pl.pos);
       mesh.rotation.set(...pl.rot);
-      this._registerPart(tGroup, mesh, pl.id, planeOpacity, true);
+      this._registerPart(group, mesh, pl.id, planeOpacity, true);
     }
+  }
 
-    const centerSphere = new THREE.Mesh(
-      new THREE.SphereGeometry(0.095, 16, 16),
-      this._makeMat(this._colors.center, 0.95)
+  _buildAllHandles() {
+    const planeOpacity = Number(this.config.planeOpacity ?? GIZMO_CFG.planeOpacity);
+    const pOff = GEOM_CFG.planeOffset;
+
+    const axes = [
+      { id: 'X', dir: new THREE.Vector3(1, 0, 0), rot: new THREE.Euler(0, 0, -Math.PI / 2), rotateTip: true },
+      { id: 'Y', dir: new THREE.Vector3(0, 1, 0), rot: new THREE.Euler(0, 0, 0), rotateTip: true },
+      { id: 'Z', dir: new THREE.Vector3(0, 0, 1), rot: new THREE.Euler(Math.PI / 2, 0, 0), rotateTip: true },
+    ];
+    const scaleAxes = axes.map((ax) => ({ ...ax, rotateTip: false }));
+
+    const planes = [
+      { id: 'XY', pos: [pOff, pOff, 0], rot: [0, 0, 0], colorKey: 'z' },
+      { id: 'YZ', pos: [0, pOff, pOff], rot: [0, Math.PI / 2, 0], colorKey: 'x' },
+      { id: 'XZ', pos: [pOff, 0, pOff], rot: [-Math.PI / 2, 0, 0], colorKey: 'y' },
+    ];
+
+    const shaftGeo = new THREE.CylinderGeometry(
+      GEOM_CFG.shaftRadius,
+      GEOM_CFG.shaftRadius,
+      GEOM_CFG.shaftLength,
+      GEOM_CFG.shaftSegments
     );
-    this._registerPart(tGroup, centerSphere, 'XYZ', 0.95);
+    const coneGeo = new THREE.ConeGeometry(
+      GEOM_CFG.coneRadius,
+      GEOM_CFG.coneHeight,
+      GEOM_CFG.coneSegments
+    );
+    const hitCylGeo = new THREE.CylinderGeometry(
+      GEOM_CFG.hitRadius,
+      GEOM_CFG.hitRadius,
+      GEOM_CFG.hitLength,
+      GEOM_CFG.hitSegments
+    );
+    const planeGeo = new THREE.PlaneGeometry(GEOM_CFG.planeSize, GEOM_CFG.planeSize);
 
-    // --- 2. ROTATE (3 Orthogonal Torus Arcs + Outer Free-Rotate Ring) ---
+    // 1. Translate
+    const tGroup = this._modeGroups.translate;
+    this._buildAxisHandles(tGroup, axes, shaftGeo, coneGeo, GEOM_CFG.coneOffset, hitCylGeo);
+    this._buildDualPlanes(tGroup, planes, planeGeo, planeOpacity);
+    const centerSphere = new THREE.Mesh(
+      new THREE.SphereGeometry(
+        GEOM_CFG.centerSphereRadius,
+        GEOM_CFG.centerSphereSegments,
+        GEOM_CFG.centerSphereSegments
+      ),
+      this._makeMat(this._colors.center, this.config.centerSphereOpacity)
+    );
+    this._registerPart(tGroup, centerSphere, 'XYZ', this.config.centerSphereOpacity);
+
+    // 2. Rotate
     const rGroup = this._modeGroups.rotate;
-    const torusGeo = new THREE.TorusGeometry(0.86, 0.022, 12, 64);
-    const torusHitGeo = new THREE.TorusGeometry(0.86, 0.085, 8, 36);
-
+    const torusGeo = new THREE.TorusGeometry(
+      GEOM_CFG.torusRadius,
+      GEOM_CFG.torusTube,
+      GEOM_CFG.torusRadialSegments,
+      GEOM_CFG.torusTubularSegments
+    );
+    const torusHitGeo = new THREE.TorusGeometry(
+      GEOM_CFG.torusRadius,
+      GEOM_CFG.torusHitTube,
+      GEOM_CFG.torusHitRadialSegments,
+      GEOM_CFG.torusHitTubularSegments
+    );
     const ringDefs = [
       { id: 'X', rot: [0, Math.PI / 2, 0] },
       { id: 'Y', rot: [Math.PI / 2, 0, 0] },
@@ -151,60 +186,43 @@ export class GizmoGuides {
       ring.rotation.set(...rg.rot);
       this._registerPart(rGroup, ring, rg.id, 1);
 
-      const hit = new THREE.Mesh(torusHitGeo, this._makeMat(this._colors.center, 0.001));
-      hit.rotation.set(...rg.rot);
-      this._registerPart(rGroup, hit, rg.id, 0.001);
-    }
-
-    const freeBall = new THREE.Mesh(
-      new THREE.SphereGeometry(0.11, 16, 16),
-      this._makeMat(this._colors.center, 0.85)
-    );
-    this._registerPart(rGroup, freeBall, 'XYZ', 0.85);
-
-    // --- 3. SCALE (Shafts + Cubes + Dual-Axis Plane Triangles + Center Uniform Cube) ---
-    const sGroup = this._modeGroups.scale;
-    const boxTipGeo = new THREE.BoxGeometry(0.12, 0.12, 0.12);
-
-    for (const ax of axes) {
-      const shaft = new THREE.Mesh(shaftGeo, this._makeMat(this._colors[ax.id.toLowerCase()]));
-      shaft.rotation.copy(ax.rot);
-      shaft.position.copy(ax.dir).multiplyScalar(0.42);
-      this._registerPart(sGroup, shaft, ax.id, 1);
-
-      const tip = new THREE.Mesh(boxTipGeo, this._makeMat(this._colors[ax.id.toLowerCase()]));
-      tip.position.copy(ax.dir).multiplyScalar(0.88);
-      this._registerPart(sGroup, tip, ax.id, 1);
-
-      const hit = new THREE.Mesh(hitCylGeo, this._makeMat(this._colors.center, 0.001));
-      hit.rotation.copy(ax.rot);
-      hit.position.copy(ax.dir).multiplyScalar(0.52);
-      this._registerPart(sGroup, hit, ax.id, 0.001);
-    }
-
-    for (const pl of planes) {
-      const mesh = new THREE.Mesh(
-        planeGeo,
-        this._makeMat(this._colors[pl.colorKey], planeOpacity)
+      const hit = new THREE.Mesh(
+        torusHitGeo,
+        this._makeMat(this._colors.center, this.config.hitProxyOpacity)
       );
-      mesh.position.set(...pl.pos);
-      mesh.rotation.set(...pl.rot);
-      this._registerPart(sGroup, mesh, pl.id, planeOpacity, true);
+      hit.rotation.set(...rg.rot);
+      this._registerPart(rGroup, hit, rg.id, this.config.hitProxyOpacity);
     }
-
-    const centerCube = new THREE.Mesh(
-      new THREE.BoxGeometry(0.16, 0.16, 0.16),
-      this._makeMat(this._colors.center, 0.95)
+    const freeBall = new THREE.Mesh(
+      new THREE.SphereGeometry(
+        GEOM_CFG.freeBallRadius,
+        GEOM_CFG.freeBallSegments,
+        GEOM_CFG.freeBallSegments
+      ),
+      this._makeMat(this._colors.center, this.config.rotateBallOpacity)
     );
-    this._registerPart(sGroup, centerCube, 'XYZ', 0.95);
+    this._registerPart(rGroup, freeBall, 'XYZ', this.config.rotateBallOpacity);
+
+    // 3. Scale
+    const sGroup = this._modeGroups.scale;
+    const tipSize = GEOM_CFG.scaleTipSize;
+    const boxTipGeo = new THREE.BoxGeometry(tipSize, tipSize, tipSize);
+    this._buildAxisHandles(sGroup, scaleAxes, shaftGeo, boxTipGeo, GEOM_CFG.scaleTipOffset, hitCylGeo);
+    this._buildDualPlanes(sGroup, planes, planeGeo, planeOpacity);
+    const cubeSize = GEOM_CFG.centerCubeSize;
+    const centerCube = new THREE.Mesh(
+      new THREE.BoxGeometry(cubeSize, cubeSize, cubeSize),
+      this._makeMat(this._colors.center, this.config.centerSphereOpacity)
+    );
+    this._registerPart(sGroup, centerCube, 'XYZ', this.config.centerSphereOpacity);
   }
 
   syncThemeColors() {
-    this._colors.x = readThemeColor('--axis-x', '#ff0000');
-    this._colors.y = readThemeColor('--axis-y', '#00ff00');
-    this._colors.z = readThemeColor('--axis-z', '#0000ff');
-    this._colors.center = readThemeColor('--text-primary', '#e6e6e6');
-    this._colors.hover = readThemeColor('--status-warning', '#ffbe3b');
+    this._colors.x = readThemeColor(TOKEN_CFG.x);
+    this._colors.y = readThemeColor(TOKEN_CFG.y);
+    this._colors.z = readThemeColor(TOKEN_CFG.z);
+    this._colors.center = readThemeColor(TOKEN_CFG.center);
+    this._colors.hover = readThemeColor(TOKEN_CFG.hover);
     this._refreshHandleAppearance();
   }
 
@@ -216,7 +234,7 @@ export class GizmoGuides {
   }
 
   _refreshHandleAppearance() {
-    const hoverOpacity = Number(this.config.hoverOpacity ?? 0.92);
+    const hoverOpacity = Number(this.config.hoverOpacity ?? GIZMO_CFG.hoverOpacity);
     const active = this._activeHandle ?? this._hoveredHandle;
 
     for (const [handleId, entries] of this._handleMeshes.entries()) {
@@ -224,7 +242,7 @@ export class GizmoGuides {
       const baseColor = isHighlighted ? this._colors.hover : this._getHandleBaseColor(handleId);
 
       for (const { mesh, baseOpacity, isPlane } of entries) {
-        if (baseOpacity <= 0.01) continue; // invisible hit-proxy
+        if (baseOpacity <= this.config.hitProxyCutoff) continue;
         mesh.material.color.copy(baseColor);
         mesh.material.opacity = isHighlighted && isPlane ? hoverOpacity : baseOpacity;
         mesh.material.transparent = mesh.material.opacity < 1;
@@ -267,7 +285,7 @@ export class GizmoGuides {
       this.root.quaternion.identity();
     }
 
-    const baseSize = Number(this.config.size ?? 1.15);
+    const baseSize = Number(this.config.size ?? GIZMO_CFG.size);
     this.root.scale.setScalar(baseSize);
   }
 

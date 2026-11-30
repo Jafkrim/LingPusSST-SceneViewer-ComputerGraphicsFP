@@ -282,44 +282,6 @@
         "action": "camera.mode.walk"
       }
     ],
-    "viewModes": [
-      {
-        "mode": 1,
-        "label": "Lit",
-        "shortcut": "4",
-        "action": "view.mode.1"
-      },
-      {
-        "mode": 2,
-        "label": "Unlit",
-        "shortcut": "5",
-        "action": "view.mode.2"
-      },
-      {
-        "mode": 3,
-        "label": "Wireframe",
-        "shortcut": "6",
-        "action": "view.mode.3"
-      },
-      {
-        "mode": 4,
-        "label": "Lighting",
-        "shortcut": "7",
-        "action": "view.mode.4"
-      },
-      {
-        "mode": 5,
-        "label": "Reflection",
-        "shortcut": "8",
-        "action": "view.mode.5"
-      },
-      {
-        "mode": 6,
-        "label": "Collision",
-        "shortcut": "9",
-        "action": "view.mode.6"
-      }
-    ],
     "presetMenus": [
       {
         "id": "presetLight",

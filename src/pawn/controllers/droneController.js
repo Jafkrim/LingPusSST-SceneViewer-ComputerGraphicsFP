@@ -1,5 +1,26 @@
 import * as THREE from 'three';
+import cameraSettings from '@/config/cameraSettings.json';
+import { clamp } from '@/utils/math.js';
 import { BaseController } from './baseController.js';
+
+const CAM_DEFAULTS = cameraSettings.camera;
+const DRONE_DEFAULTS = cameraSettings.drone;
+
+const DEFAULT_ACTIONS = {
+  moveForward: 'camera.moveForward',
+  moveBackward: 'camera.moveBackward',
+  moveLeft: 'camera.moveLeft',
+  moveRight: 'camera.moveRight',
+  moveUp: 'camera.moveUp',
+  moveDown: 'camera.moveDown',
+  zoomIn: 'camera.zoomIn',
+  zoomOut: 'camera.zoomOut',
+  sprint: 'camera.sprint',
+  slow: 'camera.slow',
+  look: 'camera.look',
+  select: 'tool.select',
+  cancel: 'tool.cancel',
+};
 
 export class DroneController extends BaseController {
   constructor(options) {
@@ -11,27 +32,12 @@ export class DroneController extends BaseController {
 
     this.spatialIndex = options.spatialIndex ?? null;
     this.config = {
-      actions: {
-        moveForward: 'camera.moveForward',
-        moveBackward: 'camera.moveBackward',
-        moveLeft: 'camera.moveLeft',
-        moveRight: 'camera.moveRight',
-        moveUp: 'camera.moveUp',
-        moveDown: 'camera.moveDown',
-        zoomIn: 'camera.zoomIn',
-        zoomOut: 'camera.zoomOut',
-        sprint: 'camera.sprint',
-        slow: 'camera.slow',
-        look: 'camera.look',
-        select: 'tool.select',
-        cancel: 'tool.cancel',
-      },
+      ...DRONE_DEFAULTS,
+      actions: { ...DEFAULT_ACTIONS, ...(options.config.actions ?? {}) },
       ...options.config,
-      ...(options.config.actions ? { actions: { ...options.config.actions } } : {}),
+      ...(options.config.actions ? { actions: { ...DEFAULT_ACTIONS, ...options.config.actions } } : {}),
     };
 
-    this._yaw = 0;
-    this._pitch = 0;
     this._targetYaw = 0;
     this._targetPitch = 0;
     this._yawVel = 0;
@@ -40,73 +46,22 @@ export class DroneController extends BaseController {
     this._tiltRoll = 0;
     this._velocity = new THREE.Vector3();
     this._currentThrust = new THREE.Vector3();
-    this._lookHeld = false;
-    this._unsubs = [];
 
     this._syncAngles();
-    this._bindEvents();
+    this._bindPointerLookEvents();
+    this._listen('settings:cameraChanged', (patch = {}) => {
+      if (patch.drone) this.configure(patch.drone);
+    });
   }
 
   _syncAngles() {
-    const euler = new THREE.Euler().setFromQuaternion(this.camera.quaternion, 'YXZ');
-    this._yaw = euler.y;
-    this._pitch = euler.x;
-    this._targetYaw = euler.y;
-    this._targetPitch = euler.x;
+    super._syncAngles();
+    this._targetYaw = this._yaw;
+    this._targetPitch = this._pitch;
     this._yawVel = 0;
     this._pitchVel = 0;
     this._tiltPitch = 0;
     this._tiltRoll = 0;
-  }
-
-  _syncCursorState() {
-    const locked = Boolean(this.inputManager.isPointerLocked);
-    const shouldHide = locked || this._lookHeld;
-    this.inputManager.setCursorHidden(shouldHide);
-  }
-
-  _bindEvents() {
-    this._unsubs.push(
-      this.eventBus.on('input:action:down', ({ action } = {}) => {
-        if (!this.active) return;
-        const { cancel, select, look } = this.config.actions;
-
-        if (action === cancel) {
-          this._lookHeld = false;
-          if (this.inputManager.isPointerLocked) {
-            this.inputManager.exitPointerLock();
-          }
-          this._syncCursorState();
-        } else if (action === look) {
-          this._lookHeld = true;
-          if (!this.inputManager.isPointerLocked && this.inputManager.pointer.inside) {
-            this.inputManager.requestPointerLock();
-          }
-          this._syncCursorState();
-        } else if (action === select) {
-          if (!this.inputManager.isPointerLocked && this.inputManager.pointer.inside) {
-            this.inputManager.requestPointerLock();
-          }
-          this._syncCursorState();
-        }
-      }),
-      this.eventBus.on('input:action:up', ({ action } = {}) => {
-        if (!this.active) return;
-        if (action === this.config.actions.look) {
-          this._lookHeld = false;
-          this._syncCursorState();
-        }
-      }),
-      this.eventBus.on('input:pointerlockchange', ({ locked } = {}) => {
-        if (this.active) {
-          if (locked) this._lookHeld = false;
-          this.inputManager.setCursorHidden(Boolean(locked) || this._lookHeld);
-        }
-      }),
-      this.eventBus.on('settings:cameraChanged', (patch = {}) => {
-        if (patch.drone) this.configure(patch.drone);
-      })
-    );
   }
 
   activate() {
@@ -128,13 +83,14 @@ export class DroneController extends BaseController {
 
   update(dt) {
     if (!this.active) return;
-    const clampedDt = Math.min(dt, 0.05);
+    const clampedDt = Math.min(dt, CAM_DEFAULTS.maxDt);
 
     this._updateFovZoom(clampedDt);
 
     const a = this.config.actions;
     const locked = Boolean(this.inputManager.isPointerLocked);
-    const lookActive = locked || this._lookHeld || Boolean(this.inputManager.isActionActive(a.look));
+    const lookActive =
+      locked || this._lookHeld || Boolean(this.inputManager.isActionActive(a.look));
 
     const minPitch = THREE.MathUtils.degToRad(this.config.minPitchDeg);
     const maxPitch = THREE.MathUtils.degToRad(this.config.maxPitchDeg);
@@ -143,7 +99,7 @@ export class DroneController extends BaseController {
       this.inputManager.setCursorHidden(true);
       const { moveX = 0, moveY = 0 } = this.inputManager.delta ?? {};
       this._targetYaw -= moveX * this.config.lookSpeed;
-      this._targetPitch = THREE.MathUtils.clamp(
+      this._targetPitch = clamp(
         this._targetPitch - moveY * this.config.lookSpeed,
         minPitch,
         maxPitch
@@ -153,17 +109,17 @@ export class DroneController extends BaseController {
     }
 
     // Second-order rotational inertia (motor torque lag + angular damping)
-    const damping = Math.max(1, Number(this.config.angularDamping ?? 10));
-    const stiffness = damping * damping * 0.35;
+    const damping = Math.max(1, Number(this.config.angularDamping ?? DRONE_DEFAULTS.angularDamping));
+    const stiffness = damping * damping * this.config.stiffnessFactor;
     const yawAcc = (this._targetYaw - this._yaw) * stiffness - this._yawVel * damping;
     const pitchAcc = (this._targetPitch - this._pitch) * stiffness - this._pitchVel * damping;
 
     this._yawVel += yawAcc * clampedDt;
     this._pitchVel += pitchAcc * clampedDt;
     this._yaw += this._yawVel * clampedDt;
-    this._pitch = THREE.MathUtils.clamp(this._pitch + this._pitchVel * clampedDt, minPitch, maxPitch);
+    this._pitch = clamp(this._pitch + this._pitchVel * clampedDt, minPitch, maxPitch);
 
-    // Full 3D aim basis (yaw + pitch, excluding cosmetic banking tilt so thrust doesn't self-oscillate)
+    // Full 3D aim basis (excluding cosmetic banking tilt so thrust doesn't self-oscillate)
     const aimQuat = new THREE.Quaternion().setFromEuler(
       new THREE.Euler(this._pitch, this._yaw, 0, 'YXZ')
     );
@@ -185,20 +141,21 @@ export class DroneController extends BaseController {
     const planarInput = new THREE.Vector2(strafeInput, forwardInput);
     if (planarInput.lengthSq() > 1) planarInput.normalize();
 
-    let speedScale = 1;
-    if (this.inputManager.isActionActive(a.sprint)) speedScale *= this.config.sprintMultiplier;
-    if (this.inputManager.isActionActive(a.slow)) speedScale *= this.config.slowMultiplier;
-
+    const speedScale = this._getMoveSpeedMultiplier(true);
     const maxHoriz = this.config.maxHorizontalSpeed * speedScale;
     const maxVert = this.config.maxVerticalSpeed * speedScale;
 
-    // Motor spool-up lag along the 3D camera aim vectors
     const desiredThrust = new THREE.Vector3()
       .addScaledVector(forwardDir, planarInput.y * this.config.horizontalAccel * speedScale)
       .addScaledVector(rightDir, planarInput.x * this.config.horizontalAccel * speedScale)
       .addScaledVector(upDir, verticalInput * this.config.verticalAccel * speedScale);
 
-    const motorResponse = 1 - Math.exp(-Math.max(4, Number(this.config.tiltResponsiveness ?? 8) * 1.4) * clampedDt);
+    const motorRate = Math.max(
+      this.config.minMotorResponse,
+      Number(this.config.tiltResponsiveness ?? DRONE_DEFAULTS.tiltResponsiveness) *
+        this.config.motorResponseFactor
+    );
+    const motorResponse = 1 - Math.exp(-motorRate * clampedDt);
     this._currentThrust.lerp(desiredThrust, motorResponse);
     this._velocity.addScaledVector(this._currentThrust, clampedDt);
 
@@ -212,7 +169,7 @@ export class DroneController extends BaseController {
     if (planarVel.length() > maxHoriz) {
       planarVel.setLength(maxHoriz);
     }
-    const clampedUpSpeed = THREE.MathUtils.clamp(upVel.dot(upDir), -maxVert, maxVert);
+    const clampedUpSpeed = clamp(upVel.dot(upDir), -maxVert, maxVert);
     upVel.copy(upDir).multiplyScalar(clampedUpSpeed);
 
     this._velocity.copy(planarVel).add(upVel);
@@ -223,10 +180,15 @@ export class DroneController extends BaseController {
     const maxTiltRad = THREE.MathUtils.degToRad(this.config.maxTiltDeg);
 
     const desiredTiltPitch =
-      -THREE.MathUtils.clamp(localForwardSpeed / Math.max(maxHoriz, 0.01), -1, 1) * maxTiltRad;
-    const yawBank = THREE.MathUtils.clamp(this._yawVel * 0.08, -0.35, 0.35) * maxTiltRad;
+      -clamp(localForwardSpeed / Math.max(maxHoriz, 0.01), -1, 1) * maxTiltRad;
+    const yawBank =
+      clamp(
+        this._yawVel * this.config.yawBankFactor,
+        -this.config.yawBankMaxRatio,
+        this.config.yawBankMaxRatio
+      ) * maxTiltRad;
     const desiredTiltRoll =
-      -THREE.MathUtils.clamp(localRightSpeed / Math.max(maxHoriz, 0.01), -1, 1) * maxTiltRad + yawBank;
+      -clamp(localRightSpeed / Math.max(maxHoriz, 0.01), -1, 1) * maxTiltRad + yawBank;
 
     const tiltBlend = 1 - Math.exp(-this.config.tiltResponsiveness * clampedDt);
     this._tiltPitch += (desiredTiltPitch - this._tiltPitch) * tiltBlend;
@@ -241,11 +203,5 @@ export class DroneController extends BaseController {
       this._velocity.multiplyScalar(this.config.collisionBounce);
     }
     this.camera.position.copy(nextPos);
-  }
-
-  dispose() {
-    super.dispose();
-    for (const unsub of this._unsubs) unsub();
-    this._unsubs = [];
   }
 }

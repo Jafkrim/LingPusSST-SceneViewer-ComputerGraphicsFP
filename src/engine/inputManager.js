@@ -1,3 +1,26 @@
+const MODIFIER_GROUPS = Object.freeze([
+  { prop: 'ctrlKey', left: 'ControlLeft', right: 'ControlRight' },
+  { prop: 'altKey', left: 'AltLeft', right: 'AltRight' },
+  { prop: 'shiftKey', left: 'ShiftLeft', right: 'ShiftRight' },
+]);
+
+const MODIFIER_PAIR_LOOKUP = new Map(
+  MODIFIER_GROUPS.flatMap(({ left, right }) => [
+    [left, [left, right]],
+    [right, [left, right]],
+  ])
+);
+
+const INTERCEPTED_STANDALONE_CODES = new Set([
+  'AltLeft',
+  'AltRight',
+  'ControlLeft',
+  'ControlRight',
+  'ShiftLeft',
+  'ShiftRight',
+  'Space',
+]);
+
 export class InputManager {
   constructor({ target, eventBus, keybinds = {} }) {
     if (!target) throw new Error('InputManager requires a valid DOM target.');
@@ -28,6 +51,7 @@ export class InputManager {
     this._lastPinchDistance = null;
     this._hasPointerPos = false;
     this._abortController = new AbortController();
+    this._unsubs = [];
 
     this.setKeybinds(keybinds);
     this._bindEvents();
@@ -128,22 +152,8 @@ export class InputManager {
   areAllCodesDown(codes) {
     for (const code of codes) {
       if (this.isCodeDown(code)) continue;
-      if (
-        (code === 'ControlLeft' || code === 'ControlRight') &&
-        (this.keysDown.has('ControlLeft') || this.keysDown.has('ControlRight'))
-      ) {
-        continue;
-      }
-      if (
-        (code === 'ShiftLeft' || code === 'ShiftRight') &&
-        (this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight'))
-      ) {
-        continue;
-      }
-      if (
-        (code === 'AltLeft' || code === 'AltRight') &&
-        (this.keysDown.has('AltLeft') || this.keysDown.has('AltRight'))
-      ) {
+      const pair = MODIFIER_PAIR_LOOKUP.get(code);
+      if (pair && (this.keysDown.has(pair[0]) || this.keysDown.has(pair[1]))) {
         continue;
       }
       return false;
@@ -168,34 +178,22 @@ export class InputManager {
   }
 
   _evaluateActions(triggerCode, nativeEvent) {
-    for (const [action, combos] of this._actionBindings.entries()) {
-      let matched = false;
-      for (const codes of combos) {
-        if (this.areAllCodesDown(codes)) {
-          matched = true;
-          break;
-        }
-      }
+    const modFlags = {
+      ctrlKey: Boolean(nativeEvent?.ctrlKey),
+      shiftKey: Boolean(nativeEvent?.shiftKey),
+      altKey: Boolean(nativeEvent?.altKey),
+    };
 
+    for (const [action, combos] of this._actionBindings.entries()) {
+      const matched = combos.some((codes) => this.areAllCodesDown(codes));
       const wasActive = this._activeActions.has(action);
+
       if (matched && !wasActive) {
         this._activeActions.add(action);
-        this.eventBus?.emit('input:action:down', {
-          action,
-          code: triggerCode,
-          ctrlKey: Boolean(nativeEvent?.ctrlKey),
-          shiftKey: Boolean(nativeEvent?.shiftKey),
-          altKey: Boolean(nativeEvent?.altKey),
-        });
+        this.eventBus?.emit('input:action:down', { action, code: triggerCode, ...modFlags });
       } else if (!matched && wasActive) {
         this._activeActions.delete(action);
-        this.eventBus?.emit('input:action:up', {
-          action,
-          code: triggerCode,
-          ctrlKey: Boolean(nativeEvent?.ctrlKey),
-          shiftKey: Boolean(nativeEvent?.shiftKey),
-          altKey: Boolean(nativeEvent?.altKey),
-        });
+        this.eventBus?.emit('input:action:up', { action, code: triggerCode, ...modFlags });
       }
     }
   }
@@ -237,62 +235,41 @@ export class InputManager {
       return true;
     }
 
-    // Intercept any key or modifier participating in default or user-custom keybinds
     if (this._boundKeyCodes.has(e.code)) {
       return true;
     }
 
     // Intercept Ctrl/Alt/Shift/Meta keys and chords over the app so browser menus/selection/shortcuts never steal focus
-    if (
+    return Boolean(
       e.ctrlKey ||
       e.altKey ||
       e.shiftKey ||
       e.metaKey ||
-      ['AltLeft', 'AltRight', 'ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight', 'Space'].includes(e.code)
-    ) {
-      return true;
-    }
-
-    return false;
+      INTERCEPTED_STANDALONE_CODES.has(e.code)
+    );
   }
 
   _syncModifiersFromEvent(e) {
     if (!e) return;
-
-    if (e.ctrlKey) {
-      if (!this.keysDown.has('ControlLeft') && !this.keysDown.has('ControlRight')) {
-        this.keysDown.add('ControlLeft');
+    for (const { prop, left, right } of MODIFIER_GROUPS) {
+      if (e[prop]) {
+        if (!this.keysDown.has(left) && !this.keysDown.has(right)) {
+          this.keysDown.add(left);
+        }
+      } else {
+        this.keysDown.delete(left);
+        this.keysDown.delete(right);
       }
-    } else {
-      this.keysDown.delete('ControlLeft');
-      this.keysDown.delete('ControlRight');
-    }
-
-    if (e.altKey) {
-      if (!this.keysDown.has('AltLeft') && !this.keysDown.has('AltRight')) {
-        this.keysDown.add('AltLeft');
-      }
-    } else {
-      this.keysDown.delete('AltLeft');
-      this.keysDown.delete('AltRight');
-    }
-
-    if (e.shiftKey) {
-      if (!this.keysDown.has('ShiftLeft') && !this.keysDown.has('ShiftRight')) {
-        this.keysDown.add('ShiftLeft');
-      }
-    } else {
-      this.keysDown.delete('ShiftLeft');
-      this.keysDown.delete('ShiftRight');
     }
   }
 
   _bindEvents() {
     const signal = this._abortController.signal;
 
-    this.eventBus?.on('settings:keybindsChanged', ({ keybinds } = {}) => {
+    const unsubKeybinds = this.eventBus?.on('settings:keybindsChanged', ({ keybinds } = {}) => {
       if (keybinds) this.setKeybinds(keybinds);
     });
+    if (unsubKeybinds) this._unsubs.push(unsubKeybinds);
 
     document.addEventListener('fullscreenchange', () => {
       this.syncKeyboardLock();
@@ -440,12 +417,8 @@ export class InputManager {
         }
       }
 
-      const dx = this.isPointerLocked
-        ? (e.movementX || 0)
-        : (this.pointer.x - prevX);
-      const dy = this.isPointerLocked
-        ? (e.movementY || 0)
-        : (this.pointer.y - prevY);
+      const dx = this.isPointerLocked ? (e.movementX || 0) : (this.pointer.x - prevX);
+      const dy = this.isPointerLocked ? (e.movementY || 0) : (this.pointer.y - prevY);
 
       this.delta.moveX += dx;
       this.delta.moveY += dy;
@@ -532,6 +505,8 @@ export class InputManager {
     try {
       navigator?.keyboard?.unlock?.();
     } catch {}
+    for (const unsub of this._unsubs) unsub?.();
+    this._unsubs = [];
     this._abortController.abort();
     this.keysDown.clear();
     this.buttonsDown.clear();

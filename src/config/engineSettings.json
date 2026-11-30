@@ -1,0 +1,23 @@
+{
+  "loop": {
+    "maxDelta": 0.05,
+    "pixelRatioCap": 2
+  },
+  "configStore": {
+    "storagePrefix": "lingpus_sst_config_v1:",
+    "devEndpoint": "/__config"
+  },
+  "assetResolver": {
+    "handleDbName": "lingpus_sst_fs_handles",
+    "handleStoreName": "handles",
+    "publicDirKey": "public_save_dir",
+    "dracoDecoderPath": "/draco/",
+    "manifestDevEndpoint": "/__content-manifest",
+    "manifestProdEndpoint": "/content-manifest.json",
+    "eventsEndpoint": "/__content-events",
+    "sceneSaveEndpoint": "/__scene/save",
+    "savePickerId": "lingpus_sst_scene_save",
+    "savePickerDescription": "LingPusSST Scene (*.scene.json)",
+    "defaultRootName": "public"
+  }
+}

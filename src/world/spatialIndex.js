@@ -1,7 +1,11 @@
 import * as THREE from 'three';
-import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
+import { MeshBVH } from 'three-mesh-bvh';
+import worldSettings from '@/config/worldSettings.json';
+import { ensureBvhPatched } from '@/utils/bvhSetup.js';
 
-THREE.Mesh.prototype.raycast = acceleratedRaycast;
+ensureBvhPatched();
+
+const SPATIAL_CFG = worldSettings.spatialIndex;
 
 export class SpatialIndex {
   constructor({ sceneManager, eventBus, batchPool = null }) {
@@ -14,7 +18,6 @@ export class SpatialIndex {
     this._raycaster = new THREE.Raycaster();
     this._raycaster.firstHitOnly = true;
 
-    this._tmpBox = new THREE.Box3();
     this._tmpSphere = new THREE.Sphere();
     this._tmpLocalSphere = new THREE.Sphere();
     this._tmpInvMat = new THREE.Matrix4();
@@ -121,7 +124,7 @@ export class SpatialIndex {
           this._tmpWorldClosest.copy(this._tmpClosest).applyMatrix4(matrixWorld);
           this._tmpNormal.subVectors(center, this._tmpWorldClosest);
           const dist = this._tmpNormal.length();
-          if (dist > 1e-6) {
+          if (dist > SPATIAL_CFG.minCollisionDist) {
             this._tmpNormal.divideScalar(dist);
             center.addScaledVector(this._tmpNormal, radius - dist);
           } else {
@@ -145,7 +148,9 @@ export class SpatialIndex {
     for (const mesh of this._meshes) {
       const bvh = mesh.geometry.boundsTree;
       if (!bvh) continue;
-      if (this._resolveAgainstBvh(bvh, mesh.matrixWorld, mesh.geometry.boundingBox, center, radius)) {
+      if (
+        this._resolveAgainstBvh(bvh, mesh.matrixWorld, mesh.geometry.boundingBox, center, radius)
+      ) {
         collided = true;
       }
     }
@@ -166,15 +171,23 @@ export class SpatialIndex {
     const footY = eyePosition.y - eyeHeight;
 
     // 1. Horizontal capsule/sphere wall push-out at waist height
-    const waistCenter = new THREE.Vector3(eyePosition.x, footY + radius + 0.05, eyePosition.z);
+    const waistCenter = new THREE.Vector3(
+      eyePosition.x,
+      footY + radius + SPATIAL_CFG.waistOffset,
+      eyePosition.z
+    );
     this.resolveSphere(waistCenter, radius);
     eyePosition.x = waistCenter.x;
     eyePosition.z = waistCenter.z;
 
     // 2. Downward ground snap ray from waist to slightly below feet
     const rayOrigin = new THREE.Vector3(eyePosition.x, footY + eyeHeight * 0.5, eyePosition.z);
-    const hit = this.raycast(rayOrigin, new THREE.Vector3(0, -1, 0), eyeHeight * 0.5 + 0.05);
-    if (hit && hit.point.y >= footY - 0.05) {
+    const hit = this.raycast(
+      rayOrigin,
+      new THREE.Vector3(0, -1, 0),
+      eyeHeight * 0.5 + SPATIAL_CFG.groundProbeMargin
+    );
+    if (hit && hit.point.y >= footY - SPATIAL_CFG.groundProbeMargin) {
       eyePosition.y = hit.point.y + eyeHeight;
       grounded = true;
     }

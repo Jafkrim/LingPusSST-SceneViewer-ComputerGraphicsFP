@@ -1,58 +1,58 @@
 import * as THREE from 'three';
+import presetSettings from '@/config/presetSettings.json';
 
-export const BASIC_SHAPES = Object.freeze([
-  { id: 'cube', label: 'Cube' },
-  { id: 'sphere', label: 'Sphere' },
-  { id: 'cylinder', label: 'Cylinder' },
-  { id: 'plane', label: 'Plane' },
-  { id: 'cone', label: 'Cone' },
-  { id: 'torus', label: 'Torus' },
-]);
+const SHAPE_CFG = presetSettings.shapes;
 
-export function createPresetShape(type = 'cube', { color = 0xcccccc, name = null } = {}) {
+function buildShapeGeometry(type) {
+  const spec = SHAPE_CFG.types[type] ?? SHAPE_CFG.types.cube;
   let geometry;
-  let defaultName;
 
   switch (type) {
     case 'sphere':
-      // Radius 0.5m = 1.0m diameter
-      geometry = new THREE.SphereGeometry(0.5, 32, 24);
-      defaultName = 'Sphere';
+      geometry = new THREE.SphereGeometry(spec.radius, spec.widthSegments, spec.heightSegments);
       break;
     case 'cylinder':
-      // Radius 0.5m, height 1.0m = 1.0m bounding box
-      geometry = new THREE.CylinderGeometry(0.5, 0.5, 1, 32);
-      defaultName = 'Cylinder';
+      geometry = new THREE.CylinderGeometry(
+        spec.radiusTop,
+        spec.radiusBottom,
+        spec.height,
+        spec.radialSegments
+      );
       break;
     case 'plane':
-      // 1.0m x 1.0m horizontal plane
-      geometry = new THREE.PlaneGeometry(1, 1);
-      geometry.rotateX(-Math.PI / 2);
-      defaultName = 'Plane';
+      geometry = new THREE.PlaneGeometry(spec.width, spec.height);
+      geometry.rotateX(spec.rotateXRad);
       break;
     case 'cone':
-      // Radius 0.5m, height 1.0m = 1.0m bounding box
-      geometry = new THREE.ConeGeometry(0.5, 1, 32);
-      defaultName = 'Cone';
+      geometry = new THREE.ConeGeometry(spec.radius, spec.height, spec.radialSegments);
       break;
     case 'torus':
-      // Major radius 0.375m + tube 0.125m = 1.0m outer diameter
-      geometry = new THREE.TorusGeometry(0.375, 0.125, 20, 40);
-      geometry.rotateX(-Math.PI / 2);
-      defaultName = 'Torus';
+      geometry = new THREE.TorusGeometry(
+        spec.radius,
+        spec.tube,
+        spec.radialSegments,
+        spec.tubularSegments
+      );
+      geometry.rotateX(spec.rotateXRad);
       break;
     case 'cube':
     default:
-      // 1.0m x 1.0m x 1.0m cube
-      geometry = new THREE.BoxGeometry(1, 1, 1);
-      defaultName = 'Cube';
+      geometry = new THREE.BoxGeometry(spec.width, spec.height, spec.depth);
       break;
   }
 
+  return { geometry, defaultName: spec.defaultName };
+}
+
+export function createPresetShape(
+  type = 'cube',
+  { color = SHAPE_CFG.defaultColor, name = null } = {}
+) {
+  const { geometry, defaultName } = buildShapeGeometry(type);
   const material = new THREE.MeshStandardMaterial({
-    color,
-    roughness: 0.6,
-    metalness: 0.1,
+    color: color ?? SHAPE_CFG.defaultColor,
+    roughness: SHAPE_CFG.roughness,
+    metalness: SHAPE_CFG.metalness,
   });
 
   const mesh = new THREE.Mesh(geometry, material);

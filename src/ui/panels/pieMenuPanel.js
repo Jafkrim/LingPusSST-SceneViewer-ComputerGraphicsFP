@@ -1,26 +1,20 @@
 import defaultUiSettings from '@/config/uiSettings.json';
+import hudSettings from '@/config/hudSettings.json';
+import { angularDistanceDeg, clamp } from '@/utils/math.js';
+import {
+  getBrowserZoom,
+  getHudRect,
+  getUiScale,
+  isEditableElement,
+} from '@/ui/panels/shared/domHelpers.js';
 
-function normalizeAngleDeg(deg) {
-  let a = deg % 360;
-  if (a > 180) a -= 360;
-  if (a <= -180) a += 360;
-  return a;
-}
-
-function angularDistanceDeg(a, b) {
-  return Math.abs(normalizeAngleDeg(a - b));
-}
-
-function isEditableElement(target) {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
-}
+const PIE_SETTINGS = hudSettings.pieMenu;
+const DOCK_SETTINGS = hudSettings.dock;
 
 function getDefaultStartAngle(count) {
-  if (count === 2) return 180;
-  if (count === 4) return -135;
-  return -90;
+  if (count === 2) return PIE_SETTINGS.defaultStartAngles.two;
+  if (count === 4) return PIE_SETTINGS.defaultStartAngles.four;
+  return PIE_SETTINGS.defaultStartAngles.other;
 }
 
 export class PieMenuPanel {
@@ -87,7 +81,7 @@ export class PieMenuPanel {
     this._itemEls = new Map();
 
     this._onWindowPointerMove = (e) => {
-      const bz = Math.min(5, Math.max(0.25, window.devicePixelRatio || 1));
+      const bz = getBrowserZoom(hudSettings.browserZoom);
       this._lastPointerX = e.clientX * bz;
       this._lastPointerY = e.clientY * bz;
       this._hasPointer = true;
@@ -158,62 +152,49 @@ export class PieMenuPanel {
     const enabled = Boolean(anim.enabled && anim.pie);
     return {
       enabled,
-      durationMs: enabled ? Math.max(0, Number(anim.durationMs ?? 160)) : 0,
+      durationMs: enabled
+        ? Math.max(0, Number(anim.durationMs ?? defaultUiSettings.animations.durationMs))
+        : 0,
     };
-  }
-
-  _getBrowserZoom() {
-    return Math.min(5, Math.max(0.25, window.devicePixelRatio || 1));
-  }
-
-  _getHudRect(el) {
-    const r = el.getBoundingClientRect();
-    const bz = this._getBrowserZoom();
-    return {
-      left: r.left * bz,
-      top: r.top * bz,
-      right: r.right * bz,
-      bottom: r.bottom * bz,
-      width: r.width * bz,
-      height: r.height * bz,
-    };
-  }
-
-  _getUiScale() {
-    const cssScale = Number.parseFloat(
-      getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')
-    );
-    if (Number.isFinite(cssScale) && cssScale > 0) return cssScale;
-    return (Number(this.config.uiScale?.value ?? 100) || 100) / 100;
   }
 
   _getVisibleViewportRect() {
-    const scale = this._getUiScale();
-    const bz = this._getBrowserZoom();
+    const scale = getUiScale(this.config);
+    const bz = getBrowserZoom(hudSettings.browserZoom);
     let top = 0;
     let right = window.innerWidth * bz;
     let bottom = window.innerHeight * bz;
 
     if (this.viewportToolbarPanel?.visible && this.viewportToolbarPanel?.el) {
-      const rect = this._getHudRect(this.viewportToolbarPanel.el);
-      top = rect.height > 0 ? Math.max(top, rect.bottom) : Number(this.config.viewportToolbar?.heightPx ?? 32) * scale;
+      const rect = getHudRect(this.viewportToolbarPanel.el);
+      top =
+        rect.height > 0
+          ? Math.max(top, rect.bottom)
+          : Number(this.config.viewportToolbar?.heightPx ?? DOCK_SETTINGS.defaultToolbarHeightPx) * scale;
     }
 
     if (this.editorPanel?.visible && this.editorPanel?.el) {
-      const rect = this._getHudRect(this.editorPanel.el);
-      right = rect.width > 0 ? Math.min(right, rect.left) : right - Number(this.config.editorPanel?.widthPx ?? 300) * scale;
+      const rect = getHudRect(this.editorPanel.el);
+      right =
+        rect.width > 0
+          ? Math.min(right, rect.left)
+          : right - Number(this.config.editorPanel?.widthPx ?? DOCK_SETTINGS.defaultEditorWidthPx) * scale;
     }
 
     if (this.contentBrowserPanel?.visible && this.contentBrowserPanel?.el) {
-      const rect = this._getHudRect(this.contentBrowserPanel.el);
-      bottom = rect.height > 0 ? Math.min(bottom, rect.top) : bottom - 270 * scale;
+      const rect = getHudRect(this.contentBrowserPanel.el);
+      bottom =
+        rect.height > 0
+          ? Math.min(bottom, rect.top)
+          : bottom - DOCK_SETTINGS.defaultContentBrowserHeightPx * scale;
     }
 
+    const minSpan = PIE_SETTINGS.minViewportSpanPx * scale;
     return {
       left: 0,
       top,
-      right: Math.max(200 * scale, right),
-      bottom: Math.max(top + 200 * scale, bottom),
+      right: Math.max(minSpan, right),
+      bottom: Math.max(top + minSpan, bottom),
     };
   }
 
@@ -235,28 +216,31 @@ export class PieMenuPanel {
   }
 
   _measurePillExtents() {
-    const scale = this._getUiScale();
-    let halfW = 58 * scale;
-    let halfH = 18 * scale;
+    const scale = getUiScale(this.config);
+    let halfW = PIE_SETTINGS.fallbackPillHalfWidthPx * scale;
+    let halfH = PIE_SETTINGS.fallbackPillHalfHeightPx * scale;
     for (const btn of this._itemEls.values()) {
-      const rect = this._getHudRect(btn);
+      const rect = getHudRect(btn);
       if (rect.width > 0) halfW = Math.max(halfW, rect.width * 0.5);
       if (rect.height > 0) halfH = Math.max(halfH, rect.height * 0.5);
     }
     return { halfW, halfH };
   }
 
-  _getEffectiveRadii(resolvedItems = this._activeItems) {
+  _getEffectiveRadii() {
     const pieCfg = this._getPieConfig();
     const menuDef = pieCfg.menus?.[this._activeMenuId] ?? {};
-    const scale = this._getUiScale();
-    const ringRadius = Number(pieCfg.ringRadiusPx ?? 18) * scale;
+    const scale = getUiScale(this.config);
+    const ringRadius = Number(pieCfg.ringRadiusPx ?? PIE_SETTINGS.fallbackRingRadiusPx) * scale;
     const { halfW: pillHalfW, halfH: pillHalfH } = this._measurePillExtents();
 
-    const baseRx = Number(menuDef.radiusPx ?? pieCfg.radiusPx ?? 130) * scale;
-    const vFactor = Number(menuDef.verticalFactor ?? pieCfg.verticalFactor ?? 0.72);
-    const minRx = ringRadius + pillHalfW + 8 * scale;
-    const minRy = ringRadius + pillHalfH + 8 * scale;
+    const baseRx = Number(menuDef.radiusPx ?? pieCfg.radiusPx ?? PIE_SETTINGS.fallbackRadiusPx) * scale;
+    const vFactor = Number(
+      menuDef.verticalFactor ?? pieCfg.verticalFactor ?? PIE_SETTINGS.fallbackVerticalFactor
+    );
+    const minGap = PIE_SETTINGS.minRadiusGapPx * scale;
+    const minRx = ringRadius + pillHalfW + minGap;
+    const minRy = ringRadius + pillHalfH + minGap;
 
     const rx = Math.max(baseRx, minRx);
     const ry = Math.max(rx * vFactor, minRy);
@@ -271,21 +255,24 @@ export class PieMenuPanel {
       return { dx: c * rx, dy: s * ry };
     }
     const p = 2 / power;
-    const dx = Math.sign(c) * Math.pow(Math.abs(c), p) * rx;
-    const dy = Math.sign(s) * Math.pow(Math.abs(s), p) * ry;
-    return { dx, dy };
+    return {
+      dx: Math.sign(c) * Math.pow(Math.abs(c), p) * rx,
+      dy: Math.sign(s) * Math.pow(Math.abs(s), p) * ry,
+    };
   }
 
   _clampCenterToViewport(rawX, rawY, resolvedItems) {
     const pieCfg = this._getPieConfig();
-    const scale = this._getUiScale();
+    const scale = getUiScale(this.config);
     const bounds = this._getVisibleViewportRect();
-    const pad = Number(pieCfg.edgePaddingPx ?? 16) * scale;
+    const pad = Number(pieCfg.edgePaddingPx ?? PIE_SETTINGS.fallbackEdgePaddingPx) * scale;
     const { halfW: pillHalfW, halfH: pillHalfH } = this._measurePillExtents();
-    const { rx, ry } = this._getEffectiveRadii(resolvedItems);
+    const { rx, ry } = this._getEffectiveRadii();
 
     const menuDef = pieCfg.menus?.[this._activeMenuId] ?? {};
-    const squirclePower = Number(menuDef.boxSquirclePower ?? pieCfg.boxSquirclePower ?? 1.38);
+    const squirclePower = Number(
+      menuDef.boxSquirclePower ?? pieCfg.boxSquirclePower ?? PIE_SETTINGS.fallbackSquirclePower
+    );
 
     let maxExtentX = 0;
     let maxExtentY = 0;
@@ -305,13 +292,11 @@ export class PieMenuPanel {
     const minY = bounds.top + marginY;
     const maxY = bounds.bottom - marginY;
 
-    let cx =
-      minX <= maxX ? Math.min(maxX, Math.max(minX, rawX)) : (bounds.left + bounds.right) * 0.5;
-    let cy =
-      minY <= maxY ? Math.min(maxY, Math.max(minY, rawY)) : (bounds.top + bounds.bottom) * 0.5;
+    let cx = minX <= maxX ? clamp(rawX, minX, maxX) : (bounds.left + bounds.right) * 0.5;
+    let cy = minY <= maxY ? clamp(rawY, minY, maxY) : (bounds.top + bounds.bottom) * 0.5;
 
     if (this.statsPanel?.visible && this.statsPanel?.el) {
-      const sRect = this._getHudRect(this.statsPanel.el);
+      const sRect = getHudRect(this.statsPanel.el);
       if (sRect.width > 0 && sRect.height > 0) {
         const pieLeft = cx - totalHalfW;
         const pieTop = cy - totalHalfH;
@@ -332,7 +317,7 @@ export class PieMenuPanel {
     }
 
     if (this.viewportGizmoPanel?.visible && this.viewportGizmoPanel?.el) {
-      const gRect = this._getHudRect(this.viewportGizmoPanel.el);
+      const gRect = getHudRect(this.viewportGizmoPanel.el);
       if (gRect.width > 0 && gRect.height > 0) {
         const pieRight = cx + totalHalfW;
         const pieTop = cy - totalHalfH;
@@ -368,8 +353,7 @@ export class PieMenuPanel {
       btn.dataset.pieId = item.id;
       btn.textContent = String(item.label ?? item.id);
 
-      // Selection is driven strictly by radial distance outside the center ring + angle,
-      // never by DOM hover on the button text box. Click confirms the radially active slice.
+      // Selection follows radial angle + distance from center, never button hover.
       btn.addEventListener('pointerdown', (e) => {
         if (e.button === 0 && !this._closing) {
           e.stopPropagation();
@@ -401,7 +385,7 @@ export class PieMenuPanel {
     const menuDef = pieCfg.menus?.[menuId];
     if (!menuDef) return;
 
-    const ringDiameter = Number(pieCfg.ringRadiusPx ?? 18) * 2;
+    const ringDiameter = Number(pieCfg.ringRadiusPx ?? PIE_SETTINGS.fallbackRingRadiusPx) * 2;
     this._ringEl.style.setProperty('--pie-ring-size', `${ringDiameter}px`);
 
     if (this.visible && !this._closing && this._activeMenuId === menuId) return;
@@ -480,10 +464,12 @@ export class PieMenuPanel {
   }
 
   _layoutItems(collapsed = false) {
-    const { rx, ry } = this._getEffectiveRadii(this._activeItems);
+    const { rx, ry } = this._getEffectiveRadii();
     const pieCfg = this._getPieConfig();
     const menuDef = pieCfg.menus?.[this._activeMenuId] ?? {};
-    const squirclePower = Number(menuDef.boxSquirclePower ?? pieCfg.boxSquirclePower ?? 1.38);
+    const squirclePower = Number(
+      menuDef.boxSquirclePower ?? pieCfg.boxSquirclePower ?? PIE_SETTINGS.fallbackSquirclePower
+    );
 
     this._centerEl.style.left = `${this._centerX}px`;
     this._centerEl.style.top = `${this._centerY}px`;
@@ -501,16 +487,16 @@ export class PieMenuPanel {
 
   _updateSelectionFromPointer(px, py) {
     const pieCfg = this._getPieConfig();
-    const scale = this._getUiScale();
+    const scale = getUiScale(this.config);
     const dx = px - this._centerX;
     const dy = py - this._centerY;
     const dist = Math.hypot(dx, dy);
 
-    // Only select once the cursor moves outside the center circle deadzone
-    const deadzone = Math.max(
-      Number(pieCfg.deadzonePx ?? 22),
-      Number(pieCfg.ringRadiusPx ?? 18)
-    ) * scale;
+    const deadzone =
+      Math.max(
+        Number(pieCfg.deadzonePx ?? PIE_SETTINGS.fallbackDeadzonePx),
+        Number(pieCfg.ringRadiusPx ?? PIE_SETTINGS.fallbackRingRadiusPx)
+      ) * scale;
 
     if (dist < deadzone) {
       this._setActiveItem(null);

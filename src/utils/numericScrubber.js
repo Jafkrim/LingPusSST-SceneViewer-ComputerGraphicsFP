@@ -1,16 +1,17 @@
-export function roundToPrecision(value, precision) {
-  const factor = 10 ** precision;
-  const rounded = Math.round((Number(value) + Number.EPSILON) * factor) / factor;
-  return Object.is(rounded, -0) ? 0 : rounded;
-}
+import toolSettings from '@/config/toolSettings.json';
+import { clamp, roundToPrecision } from '@/utils/math.js';
+
+const SCRUBBER_DEFAULTS = toolSettings.numericScrubber;
+
+export { roundToPrecision };
 
 export function attachUeNumericScrubber({
   handleEl,
   inputEl,
   getValue,
   setValue,
-  getStep = () => 0.1,
-  getPrecision = () => 2,
+  getStep = () => SCRUBBER_DEFAULTS.defaultStep,
+  getPrecision = () => SCRUBBER_DEFAULTS.defaultPrecision,
   getMin = () => -Infinity,
   getMax = () => Infinity,
   canDrag = () => true,
@@ -55,11 +56,15 @@ export function attachUeNumericScrubber({
       moved = true;
       accumulatedDx += dx;
 
-      const baseStep = Number(getStep()) || 0.1;
+      const baseStep = Number(getStep()) || SCRUBBER_DEFAULTS.defaultStep;
       const precision = Number(getPrecision());
-      const mult = moveEvt.shiftKey ? 0.1 : moveEvt.ctrlKey ? 10 : 1;
+      const mult = moveEvt.shiftKey
+        ? SCRUBBER_DEFAULTS.fineMultiplier
+        : moveEvt.ctrlKey
+          ? SCRUBBER_DEFAULTS.coarseMultiplier
+          : 1;
       const rawNext = startVal + accumulatedDx * baseStep * mult;
-      const clamped = Math.min(getMax(), Math.max(getMin(), rawNext));
+      const clamped = clamp(rawNext, getMin(), getMax());
       const nextVal = roundToPrecision(clamped, precision);
 
       setValue(nextVal, context);

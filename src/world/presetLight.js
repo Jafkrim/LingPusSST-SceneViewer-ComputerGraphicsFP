@@ -1,16 +1,23 @@
 import * as THREE from 'three';
-import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
+import presetSettings from '@/config/presetSettings.json';
 
-let rectAreaInitialized = false;
-const _aimDir = new THREE.Vector3();
+const LIGHT_CFG = presetSettings.lights;
 const _worldPos = new THREE.Vector3();
+const _aimDir = new THREE.Vector3();
+let rectAreaInitialized = false;
 
-export const BASIC_LIGHTS = Object.freeze([
-  { id: 'point', label: 'Point Light' },
-  { id: 'spot', label: 'Spot Light' },
-  { id: 'directional', label: 'Directional Light' },
-  { id: 'area', label: 'Area Light' },
-]);
+async function initRectAreaUniforms() {
+  if (rectAreaInitialized) return;
+  rectAreaInitialized = true;
+  try {
+    const { RectAreaLightUniformsLib } = await import(
+      'three/addons/lights/RectAreaLightUniformsLib.js'
+    );
+    RectAreaLightUniformsLib.init();
+  } catch {
+    rectAreaInitialized = false;
+  }
+}
 
 export function syncLightTransform(light) {
   if (!light?.isLight) return;
@@ -38,63 +45,69 @@ export function syncLightTransform(light) {
   }
 }
 
+function applyShadowDefaults(light, spec) {
+  if (!light.shadow) return;
+  if (typeof spec.shadowMapSize === 'number') {
+    light.shadow.mapSize.set(spec.shadowMapSize, spec.shadowMapSize);
+  }
+  if (typeof spec.shadowBias === 'number') light.shadow.bias = spec.shadowBias;
+  if (typeof spec.shadowNormalBias === 'number') light.shadow.normalBias = spec.shadowNormalBias;
+  if (typeof spec.shadowRadius === 'number') light.shadow.radius = spec.shadowRadius;
+}
+
 export function createPresetLight(
   type = 'point',
-  { scene = null, color = 0xffffff, intensity = null, name = null } = {}
+  { scene = null, color = LIGHT_CFG.defaultColor, intensity = null, name = null } = {}
 ) {
-  let light;
-  let defaultName;
+  const specs = LIGHT_CFG.types;
+  const spec = specs[type] ?? specs.point;
+  const resolvedColor = color ?? LIGHT_CFG.defaultColor;
+  const resolvedIntensity = intensity ?? spec.intensity;
 
+  let light;
   switch (type) {
     case 'directional': {
-      light = new THREE.DirectionalLight(color, intensity ?? 2.8);
-      light.castShadow = true;
-      light.shadow.mapSize.set(1024, 1024);
-      light.shadow.bias = -0.0005;
-      light.shadow.normalBias = 0.02;
-      light.shadow.radius = 1;
-      light.target.name = 'DirectionalLightTarget';
+      light = new THREE.DirectionalLight(resolvedColor, resolvedIntensity);
+      light.castShadow = Boolean(spec.castShadow);
+      applyShadowDefaults(light, spec);
+      light.target.name = spec.targetName;
       light.target.userData.excludeFromHierarchy = true;
       if (scene) scene.add(light.target);
-      defaultName = 'DirectionalLight';
       break;
     }
     case 'spot': {
-      light = new THREE.SpotLight(color, intensity ?? 25, 30, Math.PI / 6, 0.35, 2);
-      light.castShadow = true;
-      light.shadow.mapSize.set(1024, 1024);
-      light.shadow.bias = -0.0005;
-      light.shadow.radius = 2;
-      light.target.name = 'SpotLightTarget';
+      light = new THREE.SpotLight(
+        resolvedColor,
+        resolvedIntensity,
+        spec.distance,
+        spec.angleRad,
+        spec.penumbra,
+        spec.decay
+      );
+      light.castShadow = Boolean(spec.castShadow);
+      applyShadowDefaults(light, spec);
+      light.target.name = spec.targetName;
       light.target.userData.excludeFromHierarchy = true;
       if (scene) scene.add(light.target);
-      defaultName = 'SpotLight';
       break;
     }
     case 'area': {
-      if (!rectAreaInitialized) {
-        RectAreaLightUniformsLib.init();
-        rectAreaInitialized = true;
-      }
-      light = new THREE.RectAreaLight(color, intensity ?? 6, 1, 1);
-      defaultName = 'AreaLight';
+      initRectAreaUniforms();
+      light = new THREE.RectAreaLight(resolvedColor, resolvedIntensity, spec.width, spec.height);
       break;
     }
     case 'point':
     default: {
-      light = new THREE.PointLight(color, intensity ?? 15, 25, 2);
-      light.castShadow = false;
-      light.shadow.mapSize.set(512, 512);
-      light.shadow.bias = -0.0005;
-      light.shadow.radius = 1;
-      defaultName = 'PointLight';
+      light = new THREE.PointLight(resolvedColor, resolvedIntensity, spec.distance, spec.decay);
+      light.castShadow = Boolean(spec.castShadow);
+      applyShadowDefaults(light, spec);
       break;
     }
   }
 
   // ZXY Euler order ensures X (Pitch), Y (Yaw), and Z (Roll) all affect aim direction
-  light.rotation.order = 'ZXY';
-  light.name = name || defaultName;
+  light.rotation.order = LIGHT_CFG.rotationOrder;
+  light.name = name || spec.defaultName;
   light.userData.presetCategory = 'BasicLight';
   light.userData.presetType = type;
   light.userData.hideChildrenInHierarchy = true;

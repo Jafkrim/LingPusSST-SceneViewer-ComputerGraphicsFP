@@ -1,4 +1,5 @@
 import defaultUiSettings from '@/config/uiSettings.json';
+import { clamp } from '@/utils/math.js';
 
 export function getTitle(config = defaultUiSettings) {
   return (
@@ -25,7 +26,6 @@ export function createSection({ eventBus, themeManager, config = defaultUiSettin
   heading.textContent = sectionCfg.title;
   el.appendChild(heading);
 
-  // Theme row
   const themeRow = document.createElement('div');
   themeRow.className = 'hud-field';
 
@@ -59,7 +59,6 @@ export function createSection({ eventBus, themeManager, config = defaultUiSettin
 
   themeRow.append(themeLabel, themeSelect);
 
-  // UI Scale row
   const scaleRow = document.createElement('div');
   scaleRow.className = 'hud-field';
 
@@ -113,10 +112,10 @@ export function createSection({ eventBus, themeManager, config = defaultUiSettin
   let dragRect = null;
   const applyClientX = (clientX) => {
     if (!dragRect || dragRect.width <= 0) return;
-    const ratio = Math.min(1, Math.max(0, (clientX - dragRect.left) / dragRect.width));
+    const ratio = clamp((clientX - dragRect.left) / dragRect.width, 0, 1);
     const raw = scaleMin + ratio * (scaleMax - scaleMin);
     const stepped = Math.round(raw / scaleStep) * scaleStep;
-    const clamped = Math.min(scaleMax, Math.max(scaleMin, stepped));
+    const clamped = clamp(stepped, scaleMin, scaleMax);
     if (clamped !== scaleCurrent) {
       renderSlider(clamped);
       eventBus?.emit?.('ui:scaleChanged', { percent: clamped, scale: clamped / 100 });
@@ -155,7 +154,7 @@ export function createSection({ eventBus, themeManager, config = defaultUiSettin
     if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') delta = -scaleStep;
     if (delta !== 0) {
       e.preventDefault();
-      const next = Math.min(scaleMax, Math.max(scaleMin, scaleCurrent + delta));
+      const next = clamp(scaleCurrent + delta, scaleMin, scaleMax);
       renderSlider(next);
       eventBus?.emit?.('ui:scaleChanged', { percent: next, scale: next / 100 });
     }

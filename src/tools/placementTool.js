@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import defaultUiSettings from '@/config/uiSettings.json';
 import { createPresetLight, syncLightTransform } from '@/world/presetLight.js';
 import { createPresetShape } from '@/world/presetShape.js';
+import { makeUniqueSceneName } from '@/utils/sceneName.js';
 
 export class PlacementTool {
   constructor({
@@ -43,6 +44,9 @@ export class PlacementTool {
     this._groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
     this._unsubs = [
+      this.eventBus.on('camera:activeCameraChanged', ({ camera: nextCam } = {}) => {
+        if (nextCam) this.camera = nextCam;
+      }),
       this.eventBus.on('content:hoverAsset', (item) => {
         if (this._isPlaceableItem(item) && this.batchPool?.prewarmTemplate) {
           this.batchPool.prewarmTemplate(item.logicalPath, this.assetResolver);
@@ -213,21 +217,39 @@ export class PlacementTool {
       return groundHit;
     }
 
-    // 3. Unreal Engine empty-space fallback: project forward along camera ray
+    // 3. Empty-space fallback: project forward along camera ray
     return this._raycaster.ray.origin
       .clone()
       .addScaledVector(this._raycaster.ray.direction, cfg.defaultDropDistance);
   }
 
-  _makeUniquePresetName(baseName) {
-    const existing = new Set();
-    this.sceneManager.scene?.traverse((obj) => {
-      if (obj?.name) existing.add(obj.name);
-    });
-    if (!existing.has(baseName)) return baseName;
-    let idx = 1;
-    while (existing.has(`${baseName}_${idx}`)) idx += 1;
-    return `${baseName}_${idx}`;
+  _spawnPresetEntity(item) {
+    if (item.category === 'presetLight') {
+      const cleanBase = (item.label || 'Light').replace(/\s+/g, '');
+      const name = makeUniqueSceneName(this.sceneManager.scene, cleanBase);
+      const light = createPresetLight(item.presetType, {
+        scene: this.sceneManager.scene,
+        name,
+      });
+      const id = `preset_light_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+      return this.sceneManager.addEntity(
+        id,
+        light,
+        { name, type: light.type, presetCategory: 'BasicLight', presetType: item.presetType },
+        this.sceneManager.lightingGroup ?? this.sceneManager.worldGroup
+      );
+    }
+
+    const cleanBase = (item.label || 'Shape').replace(/\s+/g, '');
+    const name = makeUniqueSceneName(this.sceneManager.scene, cleanBase);
+    const mesh = createPresetShape(item.presetType, { name });
+    const id = `preset_shape_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+    return this.sceneManager.addEntity(
+      id,
+      mesh,
+      { name, type: 'Mesh', presetCategory: 'BasicShape', presetType: item.presetType },
+      this.sceneManager.worldGroup
+    );
   }
 
   async _ensureSpawnedForDrag(drag) {
@@ -235,52 +257,16 @@ export class PlacementTool {
     drag.spawning = true;
 
     try {
-      let spawned = null;
-
-      if (drag.item.category === 'presetLight') {
-        const cleanBase = (drag.item.label || 'Light').replace(/\s+/g, '');
-        const name = this._makeUniquePresetName(cleanBase);
-        const light = createPresetLight(drag.item.presetType, {
-          scene: this.sceneManager.scene,
-          name,
-        });
-        const id = `preset_light_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
-        spawned = this.sceneManager.addEntity(
-          id,
-          light,
-          {
-            name,
-            type: light.type,
-            presetCategory: 'BasicLight',
-            presetType: drag.item.presetType,
-          },
-          this.sceneManager.lightingGroup ?? this.sceneManager.worldGroup
-        );
-      } else if (drag.item.category === 'presetShape') {
-        const cleanBase = (drag.item.label || 'Shape').replace(/\s+/g, '');
-        const name = this._makeUniquePresetName(cleanBase);
-        const mesh = createPresetShape(drag.item.presetType, { name });
-        const id = `preset_shape_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
-        spawned = this.sceneManager.addEntity(
-          id,
-          mesh,
-          {
-            name,
-            type: 'Mesh',
-            presetCategory: 'BasicShape',
-            presetType: drag.item.presetType,
-          },
-          this.sceneManager.worldGroup
-        );
-      } else {
-        spawned = await this.sceneSerializer.spawnEntityFromAsset(drag.item.logicalPath, {
-          transform: {
-            position: [0, 0, 0],
-            rotation: [0, 0, 0],
-            scale: [1, 1, 1],
-          },
-        });
-      }
+      const spawned =
+        drag.item.category === 'presetLight' || drag.item.category === 'presetShape'
+          ? this._spawnPresetEntity(drag.item)
+          : await this.sceneSerializer.spawnEntityFromAsset(drag.item.logicalPath, {
+              transform: {
+                position: [0, 0, 0],
+                rotation: [0, 0, 0],
+                scale: [1, 1, 1],
+              },
+            });
 
       if (!this._activeDrag || this._activeDrag.token !== drag.token) {
         if (spawned?.userData?.entityId) {
@@ -314,9 +300,7 @@ export class PlacementTool {
     drag.insideViewport = inside;
 
     if (!inside) {
-      if (drag.entity) {
-        drag.entity.visible = false;
-      }
+      if (drag.entity) drag.entity.visible = false;
       return;
     }
 

@@ -1,0 +1,111 @@
+{
+  "assetPreview": {
+    "defaultResolutionPx": 160,
+    "minResolutionPx": 64,
+    "minUiScale": 0.5,
+    "cache": {
+      "defaultMaxEntries": 240,
+      "minEntries": 32,
+      "resolutionGrowthInvalidation": 1.15
+    },
+    "size": {
+      "minWidthPx": 72,
+      "maxWidthPx": 384,
+      "minHeightPx": 54,
+      "widthStepPx": 8,
+      "aspectRatio": 0.75
+    },
+    "queue": {
+      "framesBatchSize": 3
+    },
+    "output": {
+      "mimeType": "image/webp",
+      "quality": 0.78
+    },
+    "renderer": {
+      "antialias": false,
+      "alpha": true,
+      "preserveDrawingBuffer": true,
+      "powerPreference": "low-power",
+      "pixelRatio": 1,
+      "toneMappingExposure": 1.0
+    },
+    "camera": {
+      "fovDeg": 38,
+      "near": 0.01,
+      "far": 500,
+      "viewDirection": [0.75, 0.55, 0.85],
+      "distanceMargin": 1.25,
+      "minSubjectRadius": 0.05,
+      "minNear": 0.001,
+      "nearDistanceFactor": 0.01,
+      "minFar": 100,
+      "farDistanceFactor": 10
+    },
+    "lights": {
+      "hemisphere": { "skyColor": "#ffffff", "groundColor": "#262a33", "intensity": 1.35 },
+      "key": { "color": "#ffffff", "intensity": 1.6, "position": [4, 7, 5] },
+      "rim": { "color": "#8ab4f8", "intensity": 0.65, "position": [-5, 3, -4] }
+    },
+    "textureQuadTintColor": "#ffffff",
+    "kinds": {
+      "model": [".glb", ".gltf"],
+      "prefab": [".prefab.json"],
+      "texture": [".hdr", ".exr", ".tga"],
+      "webImage": [".png", ".jpg", ".jpeg", ".webp"]
+    }
+  },
+  "contentBrowser": {
+    "defaults": {
+      "rootLabel": "public",
+      "previewResolutionPx": 160,
+      "previewImages": true,
+      "hierarchyVisible": true,
+      "filtersVisible": true,
+      "expandedNodes": [""]
+    },
+    "relevance": {
+      "exactRank": 0,
+      "prefixRank": 1,
+      "containsRank": 2,
+      "noMatchRank": 99,
+      "unknownCategoryOrder": 999
+    },
+    "tree": {
+      "basePaddingPx": 6,
+      "indentPx": 14
+    },
+    "marquee": {
+      "dragThresholdPx": 4,
+      "devicePixelRatioMin": 0.25,
+      "devicePixelRatioMax": 5
+    },
+    "assetDrag": {
+      "thresholdPx": 6
+    },
+    "timing": {
+      "scaleDebounceMs": 120
+    },
+    "labels": {
+      "hierarchy": "Hierarchy",
+      "filters": "Filters",
+      "back": "←",
+      "forward": "→",
+      "clearSearch": "×",
+      "crumbSeparator": "›",
+      "treeExpanded": "▾",
+      "treeCollapsed": "▸",
+      "categories": "Categories",
+      "filtersAll": "All",
+      "filtersNone": "None",
+      "searchPlaceholder": "Search {name}...",
+      "emptyNoResults": "No results for \"{query}\".",
+      "emptyDefault": "No matching items.",
+      "itemsCount": "{total} items",
+      "itemsSelected": "{total} items ({selected} selected)",
+      "folderGlyph": "📁",
+      "folderCenterText": "FOLDER",
+      "fileFallbackText": "FILE"
+    }
+  }
+}

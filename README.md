@@ -62,7 +62,7 @@ public/
 ```
 
 ### 3. UI Theme Token Contract (`src/ui/themes/`)
-HUD components in `src/ui/panels/` and viewport guides/outlines in `src/rendering/` consume CSS custom properties defined in `src/root/style.css` and applied at runtime by `ThemeManager` (`builtInDark.json`, `builtInLight.json`, or auto-discovered `.json` theme files) instead of hardcoding hex or RGB values.
+HUD components styled via modular stylesheets in `src/ui/styles/` (entry: `src/app/style.css`) and viewport guides/outlines in `src/rendering/` consume CSS custom properties applied at runtime by `ThemeManager` (`builtInDark.json`, `builtInLight.json`, or auto-discovered `.json` theme files in `src/ui/themes/`) instead of hardcoding hex or RGB values.
 
 #### Color & Outline Tokens (Overridden by Themes)
 | Category | Token | Role & Usage | `builtInDark` | `builtInLight` |
@@ -105,15 +105,18 @@ HUD components in `src/ui/panels/` and viewport guides/outlines in `src/renderin
 | **Selection** | `--selection-outline` | Screen-space silhouette outline color (`RenderPipeline`) | `#ff8000` | `#ffff00` |
 | | `--selection-outline-width` | Screen-space silhouette outline thickness in pixels | `3.0` | `3.0` |
 
-#### Layout & Typography Tokens (Static Across Themes)
-| Token | Role & Usage | Default Value |
-| :--- | :--- | :--- |
-| `--radius-sm` | Corner radius for inputs, badges, and compact buttons | `3px` |
-| `--radius-md` | Corner radius for floating panels and modal dialogs | `4px` |
-| `--font-ui` | UI labels, headers, buttons, and menus | `system-ui, -apple-system, 'Segoe UI', sans-serif` |
-| `--font-mono` | Coordinates, IDs, shader info, and telemetry readouts | `ui-monospace, 'Cascadia Code', Consolas, monospace` |
-| `--ui-scale` | Global HUD multiplier controlled from Settings (`0.8` – `1.6`) | `1` |
-| `--ui-anim-duration` | Transition duration for HUD fade, slide, and pie menus | `160ms` |
+#### Layout & Typography Tokens
+Theme-configurable layout/font tokens live inside each theme preset (`builtInDark.json`, `builtInLight.json`), while runtime scaling and transition tokens live as root CSS variables:
+
+| Token | Owner | Role & Usage | Default Value |
+| :--- | :---: | :--- | :--- |
+| `--radius-sm` | Theme JSON | Corner radius for inputs, badges, and compact buttons | `3px` |
+| `--radius-md` | Theme JSON | Corner radius for floating panels and modal dialogs | `4px` |
+| `--font-ui` | Theme JSON | UI labels, headers, buttons, and menus | `system-ui, -apple-system, 'Segoe UI', sans-serif` |
+| `--font-mono` | Theme JSON | Coordinates, IDs, shader info, and telemetry readouts | `ui-monospace, 'Cascadia Code', Consolas, monospace` |
+| `--ui-scale` | Runtime CSS | Global HUD multiplier controlled from Settings (`0.8` – `1.6`) | `1` |
+| `--browser-zoom` | Runtime CSS | Browser DPR normalization multiplier | `1` |
+| `--ui-anim-duration` | Runtime CSS | Transition duration for HUD fade, slide, and pie menus | `160ms` |
 
 #### Custom Theme Schema (`.json`)
 Custom themes use a declarative **JSON** schema so external palettes can be validated safely without executing arbitrary JavaScript. Register themes at runtime via `themeManager.install(json)` or place `.json` files in `src/ui/themes/`:
@@ -158,19 +161,45 @@ Custom themes use a declarative **JSON** schema so external palettes can be vali
     "--cb-cat-binary": "#64748b",
     "--cb-cat-texture": "#ef4444",
     "--selection-outline": "#ff8000",
-    "--selection-outline-width": "3.0"
+    "--selection-outline-width": "3.0",
+    "--radius-sm": "3px",
+    "--radius-md": "4px",
+    "--font-ui": "system-ui, -apple-system, 'Segoe UI', sans-serif",
+    "--font-mono": "ui-monospace, 'Cascadia Code', Consolas, monospace"
   }
 }
 ```
 
 ### 4. Application Source Code (`src/`)
 
+#### Application Bootstrap (`src/app/`)
+```text
+src/app/
+├── bootstrap.js                # Wires ThemeManager (first), Engine, GameClock, World, Pawn, Rendering, ViewModeController, TimeOfDaySystem, Tools, and UIManager.
+├── contentActivationRouter.js  # Routes double-clicked Content Browser assets (models, prefabs, scenes, environments).
+├── index.html                  # HTML shell hosting the viewport canvas container and UI overlay mount points.
+├── main.js                     # Thin Vite entry calling bootstrapApp().
+├── sceneActionController.js    # Coordinates scene new/load/save actions and camera-mode switching shortcuts.
+└── style.css                   # Ordered entry stylesheet importing modular styles from src/ui/styles/.
+```
+
 #### Configuration (`src/config/`)
 ```text
 src/config/
-├── cameraSettings.json   # Per-mode speeds, Sprint/Alt multipliers, FOV/distance limits, drone inertia/tilt, and roll recovery.
+├── cameraSettings.json   # Camera lens defaults, frustum bounds, and per-controller tuning (Surveyor, Drone, Walk).
+├── engineSettings.json   # Main-loop delta clamp, DPR cap, config storage/sync endpoints, asset cache & SSE retry rules.
+├── guideSettings.json    # Viewport infinite grid, world axes, and transform gizmo geometry/interaction tunables.
+├── hudSettings.json      # Panel dock fallback metrics, GPU timer limits, toolbar/gizmo/pie-menu constants and labels.
 ├── keybinds.json         # Default action-to-input mappings loaded by InputManager and resettable in Settings.
-└── uiSettings.json       # Default UI scale, animations, pie menus, editor dock dimensions, gizmo colors, viewport guides, preset menus, and Content Browser rules.
+├── lightingSettings.json # Ambient/sun/moon defaults, shadow map configuration, and prepared day-night sky palette.
+├── presetSettings.json   # Default intensities, colors, dimensions, and geometry parameters for preset lights and shapes.
+├── previewSettings.json  # Offscreen thumbnail camera/lighting settings and Content Browser sorting/UI rules.
+├── renderSettings.json   # WebGLRenderer, shadow map, ACES Filmic exposure, and selection outline pass settings.
+├── timeSettings.json     # GameClock timeScale/pause/calendar configuration and disabled-by-default dayNight schedule.
+├── toolSettings.json     # Selection/Placement/Transform tool thresholds and Editor/Hierarchy/Inspector parameters.
+├── uiSettings.json       # User-facing UI state (scale, animations, pie menus, editor dock, gizmo defaults, Content Browser).
+├── viewModes.json        # Viewport shading/diagnostic view mode metadata (Lit, Unlit, Wireframe, Lighting, Reflection, Collision).
+└── worldSettings.json    # Scene graph container names, fallback scene titles, and SpatialIndex BVH collision tolerances.
 ```
 
 #### Core Engine (`src/engine/`)
@@ -178,8 +207,11 @@ Core runtime systems decoupled from rendering styles, scene state, and UI compon
 ```text
 src/engine/
 ├── assetResolver.js    # Live-watches engineContent/ and userContent/ manifests via SSE, caches loaded assets, and routes extensions to loaders.
-├── engine.js           # Runs the main frame loop, clamps delta time, handles viewport resizing, syncs configs with /__config, and registers subsystems.
+├── configStore.js      # Loads, persists, resets, and FS-syncs runtime JSON configuration overlays via localStorage and /__config.
+├── engine.js           # Runs the main frame loop, steps GameClock, clamps delta time, handles viewport resizing, and registers subsystems.
 ├── eventBus.js         # Typed publish/subscribe hub for decoupled cross-module events.
+├── fileHandleStore.js  # IndexedDB helper persisting File System Access directory handles across sessions.
+├── gameClock.js        # Prepared engine game-time clock supporting pause, configurable timeScale multiplier, 24h cycle wrap, and time:* events.
 ├── inputManager.js     # Captures keyboard, pointer, wheel, and gesture input, blocks browser zoom, and resolves chorded action bindings.
 └── resourceTracker.js  # Tracks allocated GPU resources (geometries, materials, textures) in named buckets for clean disposal.
 ```
@@ -196,68 +228,49 @@ src/pawn/
 ```
 
 #### Rendering Pipeline (`src/rendering/`)
-Owns WebGL rendering, lighting, custom shaders, render styles, passes, dynamic weather, batching, and viewport guides:
+Owns WebGL rendering, batching, lighting, time-of-day prep, view-mode routing, render passes, styles, and viewport guides:
 ```text
 src/rendering/
-├── lighting/                          # Direct/indirect lighting, reflections, sky/IBL, and solar/lunar cycle
-│   ├── globalIlluminationSystem.js    # Interval-updated real-time probes and screen-space indirect bounce.
-│   ├── lightingRig.js                 # Manages the scene Lighting container group, optional Sun/Moon directional lights, ambient fill, and penumbra-capable shadow maps.
-│   ├── reflectionSystem.js            # Real-time/probe cubemaps blended with screen-space reflections (SSR) and planar/puddle surfaces.
-│   ├── skyboxSystem.js                # Loads HDR/EXR maps, generates IBL PMREM, and renders procedural aurora sky domes.
-│   └── timeOfDaySystem.js             # Computes sun/moon angles from lat/lon, date/time (Y-M-D H:M:S), and timezone offset.
-├── passes/                            # Modular render, AO, debug buffer, and post-processing passes
-│   ├── aoPass.js                      # Computes selectable ambient occlusion (SSAO/GTAO) into an AO buffer for lighting and debug view.
-│   ├── basePass.js                    # Shared pass lifecycle (setup, render, resize, dispose).
-│   ├── debugBufferPass.js             # Inspects buffers: Base Color, Metallic, Opacity, Roughness, Specular, World Normal, World Tangent, Scene Depth, AO, Velocity, Pre/Post-Tonemap HDR.
-│   ├── outlinePass.js                 # Generates screen-space outlines for NPR mode.
-│   ├── postProcessPass.js             # Runs TAA/FXAA, DoF, Motion Blur, Sun Rays, Bloom, Lens Flare/Dirt, Tone Mapping (AgX/ACES), Color Grading, Chromatic Aberration, Vignette, and Film Grain.
-│   └── scenePass.js                   # Renders primary scene color, depth, normals/tangents, velocity, and G-buffer targets.
-├── shaders/                           # Custom GLSL programs and shared uniform synchronization
-│   ├── npr/                           # Non-photorealistic cel-shading material and GLSL shaders
-│   │   ├── nprMaterial.js             # Builds cel-shaded materials while preserving base color and normal maps.
-│   │   ├── toon.frag                  # Computes quantized diffuse bands, specular steps, and rim highlights.
-│   │   └── toon.vert                  # Transforms normals and view vectors for toon shading.
-│   └── shaderRegistry.js              # Synchronizes shared uniforms (time, sun/light dir, camera, wind, wetness) across shaders.
-├── styles/                            # Swappable rendering and diagnostic view modes
+├── batching/                          # Geometry baking & Three.js BatchedMesh draw-call consolidation
+│   ├── batchGeometryCompiler.js       # Validates batchable meshes, bakes static geometry attributes/materials, and builds proxy transforms.
+│   └── batchPoolManager.js            # Pools identical static GLB/GLTF geometries/materials into BatchedMesh buckets with BVH support.
+├── lighting/                          # Scene lighting rig & prepared solar/lunar time-of-day driver
+│   ├── lightingRig.js                 # Manages scene Lighting container group, optional Sun/Moon helpers, and ambient fill.
+│   └── timeOfDaySystem.js             # Prepared Day-Night controller driven by GameClock time:tick & timeSettings.json (disabled by default).
+├── passes/                            # Modular render and post-processing passes
+│   └── selectionOutlinePass.js        # Screen-space object selection silhouette outline shader pass driven by theme tokens.
+├── styles/                            # Swappable rendering styles
 │   ├── baseRenderStyle.js             # Shared style lifecycle (activate, deactivate, update, render).
-│   ├── nprStyle.js                    # Cel-shaded rendering with crisp shadows and outlines.
-│   ├── prStyle.js                     # PBR rendering with IBL, penumbra shadows, GI/SSR, and post-processing.
-│   └── viewModeStyle.js               # Lit, Unlit, Wireframe (Opaque / Pass-Through), Lighting, Reflection, and Collision.
-├── weather/                           # Weather states, precipitation, and surface accumulation
-│   ├── lightningSystem.js             # Triggers procedural branching lightning bolts and storm flashes.
-│   ├── surfaceWeatherPatch.js         # Patches materials for puddles, wetness roughness, rain ripples, and snow buildup.
-│   └── weatherSystem.js               # Manages weather presets (clear, fog, rain, storm, snow, blizzard, dust), wind, precipitation, and auroras.
-├── batchPoolManager.js                # Pools identical static GLB/GLTF geometries/materials into Three.js BatchedMesh instances with proxy transforms & BVH colliders.
-├── gizmoGuides.js                     # Renders screen-space-scaled 3D Translate, Rotate, and Scale gizmo handles with axis/plane/free-drag highlighting.
-├── renderPipeline.js                  # Manages WebGLRenderer (with EXT_clip_control Reversed-Z support), active render style, screen-space selection silhouette outline pass, and telemetry.
-└── viewportGuides.js                  # Renders infinite shader floor/ortho grids and world XYZ axes excluded from scene saves.
-```
-
-#### Entry Point (`src/root/`)
-```text
-src/root/
-├── index.html    # HTML shell hosting the viewport canvas container and UI overlay mount points.
-├── main.js       # Entry point that wires the engine, registers subsystems/tools, handles preset spawning, and starts the loop.
-└── style.css     # Full-viewport layout rules and HUD styling backed by CSS custom properties.
+│   └── prStyle.js                     # PBR rendering with IBL, shadow maps, and ACES Filmic tone mapping.
+├── viewModes/                         # Prepared viewport debug view-mode router (Lit, Unlit, Wireframe, Lighting, Reflection, Collision)
+│   ├── baseViewMode.js                # Strategy base contract (activate, deactivate, beforeRender, afterRender).
+│   ├── index.js                       # Public barrel exporting BaseViewMode, ViewModeRegistry, and ViewModeController.
+│   ├── viewModeController.js          # Connects keybinds/toolbar view:setMode events to registered strategies and ViewModeRegistry.
+│   └── viewModeRegistry.js            # Maps view mode IDs/actions from viewModes.json to pluggable diagnostic strategies.
+├── gizmoGuides.js                     # Renders screen-space-scaled 3D Translate, Rotate, and Scale gizmo handles with theme-driven axis colors.
+├── renderPipeline.js                  # Manages WebGLRenderer (with EXT_clip_control Reversed-Z support), active style, selection outline pass, ViewModeController hooks, and telemetry.
+└── viewportGuides.js                  # Renders infinite shader floor/ortho grids and world XYZ axes using theme tokens, excluded from scene saves.
 ```
 
 #### Interactive Viewport Tools (`src/tools/`)
-User-triggered tools for scene assembly, transform manipulation, inspection, and measurement:
 ```text
 src/tools/
-├── measurementTool.js  # Picks two 3D surface points to compute and display real-world distance.
 ├── placementTool.js    # Spawns dragged models, prefabs, preset lights, and 1m preset shapes with surface & nearest-vertex snapping.
-├── sectionCutTool.js   # Applies interactive clipping planes to slice geometry and inspect interiors.
 ├── selectionTool.js    # Runs BVH/BatchedMesh raycasting on pointer selection (single & Ctrl/Cmd multi-select) and renders selection masks.
 └── transformTool.js    # Drives interactive Translate/Rotate/Scale gizmo manipulation, Global/Local space toggling, and Shift+Drag duplication.
 ```
 
 #### User Interface (`src/ui/`)
-DOM overlay panels decoupled from WebGL rendering logic and scene state:
+DOM overlay panels strictly styled via modular CSS importing theme custom properties from `src/ui/themes/`:
 ```text
 src/ui/
 ├── assetPreviewRenderer.js                # Offscreen WebGL & 2D thumbnail generator with LRU caching for models, prefabs, HDR/EXR maps, and textures.
+├── gpuTimer.js                            # Asynchronous WebGL EXT_disjoint_timer_query frame timer with bounded pending query ring.
 ├── panels/                                # Modular HUD control panels
+│   ├── contentBrowser/                    # Extracted Content Browser helpers (entry filtering, marquee box select, asset drag source)
+│   │   ├── browserDragSource.js
+│   │   ├── browserEntries.js
+│   │   └── browserMarquee.js
 │   ├── inspectorSections/                 # Modular sub-sections auto-discovered inside InspectorPanel
 │   │   ├── lightSection.js                # Edits light color, intensity, attenuation range, spotlight cone/penumbra, area dimensions, and shadow casting.
 │   │   └── transformSection.js            # UE5-style Location/Rotation/Scale rows with axis scrubbers, uniform scale lock, light scale lock, and per-row reset.
@@ -268,31 +281,48 @@ src/ui/
 │   │   ├── appearanceSection.js           # Controls active UI theme and global UI scale (80%–160%).
 │   │   ├── contentBrowserSection.js       # Toggles per-format thumbnail previews (GLB, GLTF, Prefabs, HDR, EXR, Textures).
 │   │   └── keybindsSection.js             # Displays and captures custom keyboard/mouse shortcut rebindings with reset support.
-│   ├── contentBrowserPanel.js             # Content drawer with auto-compacting hierarchy, category filters, relevance search, thumbnails, and drag-to-place.
+│   ├── shared/                            # Reusable HUD helpers shared across panels
+│   │   ├── domHelpers.js                  # Shared editable-target detection, browser zoom, UI scale, HUD rect conversion, and selection lock helpers.
+│   │   └── sectionHost.js                 # Shared section auto-discovery sorter and collapsible group builder for Inspector/Render/Settings.
+│   ├── contentBrowserPanel.js             # Content drawer with hierarchy tree, category filters, relevance search, thumbnails, and drag-to-place.
 │   ├── editorPanel.js                     # Docked right-side panel hosting the resizable Hierarchy tree and tabbed Inspector / Render panes.
 │   ├── hierarchyPanel.js                  # Scene outliner tree displaying Lighting & World entities with multi-selection and double-click inline rename.
 │   ├── inspectorPanel.js                  # Auto-discovers and renders modular property sections for the active selection.
 │   ├── pieMenuPanel.js                    # Config-driven radial pie menus (Tab for panels, ` for camera projection).
-│   ├── renderPanel.js                     # Hosts collapsible render sections (depth buffer, viewport guides, render styles, lighting, post-processing).
+│   ├── renderPanel.js                     # Hosts collapsible render sections (depth buffer, viewport guides).
 │   ├── settingsPanel.js                   # Centered modal managing UI appearance, Content Browser preview formats, and keybinds.
-│   ├── statsPanel.js                      # Displays real-time FPS, frame time, EXT_disjoint_timer_query GPU time, draw calls, triangles, GPU, and GLSL versions.
-│   ├── viewportGizmoPanel.js              # Non-interactive top-right 3D axis orientation indicator.
-│   └── viewportToolbarPanel.js            # UE5-adapted top viewport toolbar (File actions, Gizmo modes, Global/Local space, Camera projection/clipping, Controller, View mode, and right-aligned Light/Shape preset menus).
+│   ├── statsPanel.js                      # Displays real-time FPS, frame time, GPU time, draw calls, triangles, GPU, and GLSL versions.
+│   ├── viewportGizmoPanel.js              # Non-interactive top-right 3D axis orientation indicator using theme tokens.
+│   └── viewportToolbarPanel.js            # UE5-adapted top viewport toolbar (File, Gizmos, Space, Camera, Controller, View modes, Presets).
+├── styles/                                # Modular CSS stylesheets strictly backed by CSS custom properties
+│   ├── animations.css
+│   ├── contentBrowser.css
+│   ├── editor.css
+│   ├── layout.css
+│   ├── pieMenu.css
+│   ├── settings.css
+│   ├── stats.css
+│   ├── tokens.css
+│   └── toolbar.css
 ├── themes/                                # Built-in theme presets and runtime JSON theme manager
 │   ├── builtInDark.json                   # Built-in dark CSS token preset.
 │   ├── builtInLight.json                  # Built-in light CSS token preset.
 │   └── themeManager.js                    # Discovers, switches, installs, and uninstalls JSON themes via CSS variables.
-└── uiManager.js                           # Mounts HUD panels, initializes ThemeManager, coordinates panel animations/docking, and bridges events.
+├── uiConfigNormalizer.js                  # Normalizes UI scale, merges pie menus, and resets session-transient HUD state on startup/load.
+└── uiManager.js                           # Mounts HUD panels, coordinates panel animations/docking, and bridges UI events.
 ```
 
 #### Shared Utilities (`src/utils/`)
 Stateless helper functions reused across modules:
 ```text
 src/utils/
+├── bvhSetup.js         # Installs Three-mesh-BVH accelerated raycast prototype extensions cleanly.
 ├── disposal.js         # Stateless recursive helpers for disposing Three.js geometries, materials, and textures.
-├── math.js             # Pure math helpers for clamping, interpolation, grid/nearest snapping, and solar angle math.
-├── noise.js            # Deterministic 2D/3D procedural noise, fBm, and ripple generators for weather and surface effects.
-└── numericScrubber.js  # Reusable UE5-style horizontal pointer-lock numeric drag scrubber for inputs and axis tags.
+├── math.js             # Pure math helpers (`clamp`, `lerp`, `inverseLerp`, `easeOutCubic`, `roundToPrecision`, `wrap`, angle helpers).
+├── numericScrubber.js  # Reusable UE5-style horizontal pointer-lock numeric drag scrubber for inputs and axis tags.
+├── object.js           # Plain-object predicates and deep config merge helpers (`isPlainObject`, `deepMerge`).
+├── sceneName.js        # Collision-free entity display naming helper across SceneManager hierarchies.
+└── themeColors.js      # Runtime CSS theme variable readers (`readThemeToken`, `readThemeColor`, `readThemeNumber`).
 ```
 
 #### Scene & Spatial Management (`src/world/`)
@@ -300,7 +330,8 @@ src/utils/
 src/world/
 ├── presetLight.js      # Factory constructors for PointLight, SpotLight, DirectionalLight, and RectAreaLight with 3-axis ZXY aim sync and locked scale.
 ├── presetShape.js      # Factory constructors for exact 1m geometric primitives (Cube, Sphere, Cylinder, Plane, Cone, Torus).
-├── sceneManager.js     # Owns the active scene graph (Lighting & World groups), entity lifecycle, duplication, multi-selection, viewport backdrop sync, and material caching.
+├── presetSpawner.js    # Handles `scene:spawnPresetLight` & `scene:spawnPresetShape` toolbar triggers with collision-free naming.
+├── sceneManager.js     # Owns the active scene graph (Lighting & World groups), entity lifecycle, duplication, multi-selection, backdrop sync, and material caching.
 ├── sceneSerializer.js  # Serializes and restores .scene.json layouts and spawns .glb/.gltf/.prefab.json entities.
 └── spatialIndex.js     # Builds and maintains BVH acceleration structures (including BatchedMesh colliders) for fast raycasting, snapping, and collision.
 ```
@@ -385,101 +416,19 @@ All camera controllers, viewport tools, and UI panels query **logical action IDs
 ## Development Progress
 
 ### Application Source Code (`src/`)
-**Overall Progress:** `6 | 48 / 78` (**61.54%**)
+**Implemented Modules (Refactored Architecture):** `101 / 101` active files (`TimeOfDaySystem` & `ViewModeController` ship as ready-to-extend scaffolds)
 
-| Module | WIP | Done | Total | Progress |
-| :---  | :---: | :---: | :---: | :---: |
-| `src/config/` | 0 | 3 | 3 | **100.00%** |
-| `src/engine/` | 0 | 5 | 5 | **100.00%** |
-| `src/pawn/` | 0 | 5 | 5 | **100.00%** |
-| `src/rendering/` | 3 | 5 | 26 | **19.23%** |
-| `src/root/` | 0 | 3 | 3 | **100.00%** |
-| `src/tools/` | 0 | 3 | 5 | **60.00%** |
-| `src/ui/` | 3 | 18 | 21 | **85.71%** |
-| `src/utils/` | 0 | 2 | 4 | **50.00%** |
-| `src/world/` | 0 | 5 | 5 | **100.00%** |
-
-#### File Implementation & Task Assignment
-| File Path | Assigned NRP | Status |
-| :--- | :---: | :---: |
-| `src/config/cameraSettings.json` | `5025241040` | Done |
-| `src/config/keybinds.json` | `5025241040` | Done |
-| `src/config/uiSettings.json` | `5025241040` | Done |
-| `src/engine/assetResolver.js` | `5025241040` | Done |
-| `src/engine/engine.js` | `5025241040` | Done |
-| `src/engine/eventBus.js` | `5025241040` | Done |
-| `src/engine/inputManager.js` | `5025241040` | Done |
-| `src/engine/resourceTracker.js` | `5025241040` | Done |
-| `src/pawn/controllers/baseController.js` | `5025241040` | Done |
-| `src/pawn/controllers/droneController.js` | `5025241040` | Done |
-| `src/pawn/controllers/surveyorController.js` | `5025241040` | Done |
-| `src/pawn/controllers/walkController.js` | `5025241040` | Done |
-| `src/pawn/pawnManager.js` | `5025241040` | Done |
-| `src/rendering/lighting/globalIlluminationSystem.js` | `TBD` | Pending |
-| `src/rendering/lighting/lightingRig.js` | `5025241040` | Done |
-| `src/rendering/lighting/reflectionSystem.js` | `TBD` | Pending |
-| `src/rendering/lighting/skyboxSystem.js` | `TBD` | Pending |
-| `src/rendering/lighting/timeOfDaySystem.js` | `TBD` | Pending |
-| `src/rendering/passes/aoPass.js` | `TBD` | Pending |
-| `src/rendering/passes/basePass.js` | `TBD` | Pending |
-| `src/rendering/passes/debugBufferPass.js` | `TBD` | Pending |
-| `src/rendering/passes/outlinePass.js` | `TBD` | Pending |
-| `src/rendering/passes/postProcessPass.js` | `TBD` | Pending |
-| `src/rendering/passes/scenePass.js` | `TBD` | Pending |
-| `src/rendering/shaders/npr/nprMaterial.js` | `TBD` | Pending |
-| `src/rendering/shaders/npr/toon.frag` | `TBD` | Pending |
-| `src/rendering/shaders/npr/toon.vert` | `TBD` | Pending |
-| `src/rendering/shaders/shaderRegistry.js` | `TBD` | Pending |
-| `src/rendering/styles/baseRenderStyle.js` | `5025241040` | Done |
-| `src/rendering/styles/nprStyle.js` | `TBD` | Pending |
-| `src/rendering/styles/prStyle.js` | `5025241040` | WIP |
-| `src/rendering/styles/viewModeStyle.js` | `5025241040` | WIP |
-| `src/rendering/weather/lightningSystem.js` | `TBD` | Pending |
-| `src/rendering/weather/surfaceWeatherPatch.js` | `TBD` | Pending |
-| `src/rendering/weather/weatherSystem.js` | `TBD` | Pending |
-| `src/rendering/batchPoolManager.js` | `5025241040` | Done |
-| `src/rendering/gizmoGuides.js` | `5025241040` | Done |
-| `src/rendering/renderPipeline.js` | `5025241040` | WIP |
-| `src/rendering/viewportGuides.js` | `5025241040` | Done |
-| `src/root/index.html` | `5025241040` | Done |
-| `src/root/main.js` | `5025241040` | Done |
-| `src/root/style.css` | `5025241040` | Done |
-| `src/tools/measurementTool.js` | `TBD` | Pending |
-| `src/tools/placementTool.js` | `5025241040` | Done |
-| `src/tools/sectionCutTool.js` | `TBD` | Pending |
-| `src/tools/selectionTool.js` | `5025241040` | Done |
-| `src/tools/transformTool.js` | `5025241040` | Done |
-| `src/ui/assetPreviewRenderer.js` | `5025241040` | Done |
-| `src/ui/panels/inspectorSections/lightSection.js` | `5025241040` | Done |
-| `src/ui/panels/inspectorSections/transformSection.js` | `5025241040` | Done |
-| `src/ui/panels/renderSections/depthBufferSection.js` | `5025241040` | Done |
-| `src/ui/panels/renderSections/viewportGuidesSection.js` | `5025241040` | Done |
-| `src/ui/panels/settingSections/appearanceSection.js` | `5025241040` | Done |
-| `src/ui/panels/settingSections/contentBrowserSection.js` | `5025241040` | Done |
-| `src/ui/panels/settingSections/keybindsSection.js` | `5025241040` | Done |
-| `src/ui/panels/contentBrowserPanel.js` | `5025241040` | Done |
-| `src/ui/panels/editorPanel.js` | `5025241040` | Done |
-| `src/ui/panels/hierarchyPanel.js` | `5025241040` | Done |
-| `src/ui/panels/inspectorPanel.js` | `5025241040` | WIP |
-| `src/ui/panels/pieMenuPanel.js` | `5025241040` | Done |
-| `src/ui/panels/renderPanel.js` | `5025241040` | Done |
-| `src/ui/panels/settingsPanel.js` | `5025241040` | Done |
-| `src/ui/panels/statsPanel.js` | `5025241040` | WIP |
-| `src/ui/panels/viewportGizmoPanel.js` | `5025241040` | Done |
-| `src/ui/panels/viewportToolbarPanel.js` | `5025241040` | Done |
-| `src/ui/themes/builtInDark.json` | `5025241040` | Done |
-| `src/ui/themes/builtInLight.json` | `5025241040` | Done |
-| `src/ui/themes/themeManager.js` | `5025241040` | Done |
-| `src/ui/uiManager.js` | `5025241040` | Done |
-| `src/utils/disposal.js` | `5025241040` | Done |
-| `src/utils/math.js` | `TBD` | Pending |
-| `src/utils/noise.js` | `TBD` | Pending |
-| `src/utils/numericScrubber.js` | `5025241040` | Done |
-| `src/world/presetLight.js` | `5025241040` | Done |
-| `src/world/presetShape.js` | `5025241040` | Done |
-| `src/world/sceneManager.js` | `5025241040` | Done |
-| `src/world/sceneSerializer.js` | `5025241040` | Done |
-| `src/world/spatialIndex.js` | `5025241040` | Done |
+| Module | Active Files | Role |
+| :--- | :---: | :--- |
+| `src/app/` | 6 | Bootstrap wiring, scene/content action controllers, shell HTML & CSS entry |
+| `src/config/` | 14 | Externalized user & engine configuration schemas (`*.json`) |
+| `src/engine/` | 8 | Frame loop, `GameClock` (`timeScale`/pause), `ConfigStore`, `InputManager`, `AssetResolver`, GPU tracking |
+| `src/pawn/` | 5 | Camera rig (`PawnManager`) & Surveyor / Drone / Walk navigation controllers |
+| `src/rendering/` | 14 | `RenderPipeline`, batching compiler/pool, `LightingRig`, prepared `TimeOfDaySystem`, prepared `ViewModeController`, `SelectionOutlinePass`, `GizmoGuides`, `ViewportGuides` |
+| `src/tools/` | 3 | `SelectionTool`, `PlacementTool`, `TransformTool` |
+| `src/ui/` | 38 | HUD panels, `gpuTimer`, `uiConfigNormalizer`, shared panel helpers, modular CSS, and JSON theme engine |
+| `src/utils/` | 7 | Pure math, object merge, theme readers, BVH setup, disposal, naming, numeric scrubber |
+| `src/world/` | 6 | `SceneManager`, `SceneSerializer`, `SpatialIndex`, `PresetLight`, `PresetShape`, `PresetSpawner` |
 
 ### Engine Content (`public/engineContent/`)
 **Overall Progress:** `0 / 4` (**0.00%**)

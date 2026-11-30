@@ -1,13 +1,12 @@
 import * as THREE from 'three';
+import lightingSettings from '@/config/lightingSettings.json';
 import { createPresetLight, syncLightTransform } from '@/world/presetLight.js';
 
 const DEG2RAD = THREE.MathUtils.DEG2RAD;
 
 /**
- * LightingRig: Manages the scene's Lighting hierarchy group, default Sun/Moon
- * directional lights, optional ambient fill, and penumbra-capable shadow maps.
- * Every light inside LightingRig is registered with SceneManager so users can
- * freely select, transform, configure, or delete any light.
+ * Manages the scene's Lighting hierarchy group, optional Sun/Moon directional lights,
+ * and ambient fill. All lights registered through SceneManager can be selected or removed.
  */
 export class LightingRig {
   constructor({ scene, sceneManager = null, eventBus, config = {} }) {
@@ -18,22 +17,34 @@ export class LightingRig {
     this.scene = scene;
     this.sceneManager = sceneManager;
     this.eventBus = eventBus;
-    this._config = config;
+    this._config = {
+      ambientColor: lightingSettings.ambient.color,
+      ambientIntensity: lightingSettings.ambient.intensity,
+      sunColor: lightingSettings.sun.color,
+      sunIntensity: lightingSettings.sun.intensity,
+      sunRotation: lightingSettings.sun.rotationDeg,
+      castShadow: lightingSettings.sun.castShadow,
+      penumbraRadius: lightingSettings.sun.penumbraRadius,
+      enableMoon: lightingSettings.moon.enabled,
+      moonColor: lightingSettings.moon.color,
+      moonIntensity: lightingSettings.moon.intensity,
+      moonRotation: lightingSettings.moon.rotationDeg,
+      ...config,
+    };
 
     this.group = new THREE.Group();
-    this.group.name = 'Lighting';
+    this.group.name = lightingSettings.groupName;
     this.scene.add(this.group);
 
     if (this.sceneManager) {
       this.sceneManager.lightingGroup = this.group;
     }
 
-    // Optional ambient fill (0 by default so pure directional lighting matches UE5/Blender)
     this.ambientLight = new THREE.AmbientLight(
-      config.ambientColor ?? 0xdbeafe,
-      config.ambientIntensity ?? 0
+      this._config.ambientColor,
+      this._config.ambientIntensity
     );
-    this.ambientLight.name = 'AmbientFill';
+    this.ambientLight.name = lightingSettings.ambient.name;
     this.ambientLight.userData.excludeFromHierarchy = true;
     this.group.add(this.ambientLight);
 
@@ -41,29 +52,7 @@ export class LightingRig {
     this.moonLight = null;
 
     this._unsubs = [
-      this.eventBus.on('settings:lightingChanged', (patch = {}) => {
-        if (this.sunLight) {
-          if (typeof patch.sunIntensity === 'number') this.sunLight.intensity = patch.sunIntensity;
-          if (typeof patch.sunColor === 'string' || typeof patch.sunColor === 'number') {
-            this.sunLight.color.set(patch.sunColor);
-          }
-          if (typeof patch.castShadow === 'boolean') this.sunLight.castShadow = patch.castShadow;
-          if (typeof patch.penumbraRadius === 'number') {
-            this.sunLight.shadow.radius = patch.penumbraRadius;
-          }
-          if (Array.isArray(patch.sunRotation) && patch.sunRotation.length === 3) {
-            this.sunLight.rotation.set(
-              patch.sunRotation[0] * DEG2RAD,
-              patch.sunRotation[1] * DEG2RAD,
-              patch.sunRotation[2] * DEG2RAD
-            );
-            syncLightTransform(this.sunLight);
-          }
-        }
-        if (typeof patch.ambientIntensity === 'number') {
-          this.ambientLight.intensity = patch.ambientIntensity;
-        }
-      }),
+      this.eventBus.on('settings:lightingChanged', (patch = {}) => this._applyLightingPatch(patch)),
       this.eventBus.on('scene:entityRemoved', ({ id } = {}) => {
         if (this.sunLight?.userData?.entityId === id) this.sunLight = null;
         if (this.moonLight?.userData?.entityId === id) this.moonLight = null;
@@ -79,62 +68,84 @@ export class LightingRig {
     ];
   }
 
-  _spawnDefaultLights() {
-    const sun = createPresetLight('directional', {
+  _applyLightingPatch(patch) {
+    if (this.sunLight) {
+      if (typeof patch.sunIntensity === 'number') this.sunLight.intensity = patch.sunIntensity;
+      if (typeof patch.sunColor === 'string' || typeof patch.sunColor === 'number') {
+        this.sunLight.color.set(patch.sunColor);
+      }
+      if (typeof patch.castShadow === 'boolean') this.sunLight.castShadow = patch.castShadow;
+      if (typeof patch.penumbraRadius === 'number') {
+        this.sunLight.shadow.radius = patch.penumbraRadius;
+      }
+      if (Array.isArray(patch.sunRotation) && patch.sunRotation.length === 3) {
+        this.sunLight.rotation.set(
+          patch.sunRotation[0] * DEG2RAD,
+          patch.sunRotation[1] * DEG2RAD,
+          patch.sunRotation[2] * DEG2RAD
+        );
+        syncLightTransform(this.sunLight);
+      }
+    }
+    if (typeof patch.ambientIntensity === 'number') {
+      this.ambientLight.intensity = patch.ambientIntensity;
+    }
+  }
+
+  _attachDirectionalRigLight({ entityId, name, color, intensity, rotationDeg, castShadow, penumbraRadius }) {
+    const light = createPresetLight('directional', {
       scene: this.scene,
-      color: this._config.sunColor ?? 0xffffff,
-      intensity: this._config.sunIntensity ?? 2.8,
-      name: 'DirectionalLight',
+      color,
+      intensity,
+      name,
     });
-    const initRotDeg = this._config.sunRotation ?? [-45, 35, 0];
-    sun.rotation.set(
-      initRotDeg[0] * DEG2RAD,
-      initRotDeg[1] * DEG2RAD,
-      initRotDeg[2] * DEG2RAD
+    light.rotation.set(
+      rotationDeg[0] * DEG2RAD,
+      rotationDeg[1] * DEG2RAD,
+      rotationDeg[2] * DEG2RAD
     );
-    sun.castShadow = this._config.castShadow ?? true;
-    sun.shadow.radius = this._config.penumbraRadius ?? 2;
-    syncLightTransform(sun);
-    this.sunLight = sun;
+    light.castShadow = Boolean(castShadow);
+    if (typeof penumbraRadius === 'number') {
+      light.shadow.radius = penumbraRadius;
+    }
+    syncLightTransform(light);
 
     if (this.sceneManager) {
       this.sceneManager.addEntity(
-        'light_sun_default',
-        sun,
-        { name: 'DirectionalLight', type: 'DirectionalLight' },
+        entityId,
+        light,
+        { name, type: 'DirectionalLight' },
         this.group
       );
     } else {
-      this.group.add(sun);
+      this.group.add(light);
+    }
+    return light;
+  }
+
+  /** Prepared host for the day-night cycle; not called by default. */
+  spawnDefaultLights() {
+    if (!this.sunLight) {
+      this.sunLight = this._attachDirectionalRigLight({
+        entityId: lightingSettings.sun.entityId,
+        name: lightingSettings.sun.name,
+        color: this._config.sunColor,
+        intensity: this._config.sunIntensity,
+        rotationDeg: this._config.sunRotation,
+        castShadow: this._config.castShadow,
+        penumbraRadius: this._config.penumbraRadius,
+      });
     }
 
-    if (this._config.enableMoon) {
-      const moon = createPresetLight('directional', {
-        scene: this.scene,
-        color: this._config.moonColor ?? 0x93c5fd,
-        intensity: this._config.moonIntensity ?? 0.25,
-        name: 'MoonLight',
+    if (this._config.enableMoon && !this.moonLight) {
+      this.moonLight = this._attachDirectionalRigLight({
+        entityId: lightingSettings.moon.entityId,
+        name: lightingSettings.moon.name,
+        color: this._config.moonColor,
+        intensity: this._config.moonIntensity,
+        rotationDeg: this._config.moonRotation,
+        castShadow: lightingSettings.moon.castShadow,
       });
-      const moonRotDeg = this._config.moonRotation ?? [35, -145, 0];
-      moon.rotation.set(
-        moonRotDeg[0] * DEG2RAD,
-        moonRotDeg[1] * DEG2RAD,
-        moonRotDeg[2] * DEG2RAD
-      );
-      moon.castShadow = false;
-      syncLightTransform(moon);
-      this.moonLight = moon;
-
-      if (this.sceneManager) {
-        this.sceneManager.addEntity(
-          'light_moon_default',
-          moon,
-          { name: 'MoonLight', type: 'DirectionalLight' },
-          this.group
-        );
-      } else {
-        this.group.add(moon);
-      }
     }
   }
 
@@ -148,7 +159,7 @@ export class LightingRig {
     }
     this.sunLight = null;
     this.moonLight = null;
-    this.ambientLight.intensity = this._config.ambientIntensity ?? 0;
+    this.ambientLight.intensity = this._config.ambientIntensity;
   }
 
   dispose() {

@@ -1,0 +1,36 @@
+{
+  "groupName": "Lighting",
+  "ambient": {
+    "name": "AmbientFill",
+    "color": "#dbeafe",
+    "intensity": 0
+  },
+  "sun": {
+    "entityId": "light_sun_default",
+    "name": "DirectionalLight",
+    "color": "#ffffff",
+    "intensity": 2.8,
+    "rotationDeg": [-45, 35, 0],
+    "castShadow": true,
+    "penumbraRadius": 2
+  },
+  "moon": {
+    "enabled": false,
+    "entityId": "light_moon_default",
+    "name": "MoonLight",
+    "color": "#93c5fd",
+    "intensity": 0.25,
+    "rotationDeg": [35, -145, 0],
+    "castShadow": false
+  },
+  "dayNightPalette": {
+    "daySunColor": "#fff8eb",
+    "horizonSunColor": "#ff9e5e",
+    "daySunIntensity": 2.8,
+    "horizonSunIntensity": 0.6,
+    "moonColor": "#93c5fd",
+    "moonIntensity": 0.25,
+    "dayAmbientIntensity": 0.15,
+    "nightAmbientIntensity": 0.05
+  }
+}

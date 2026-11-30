@@ -2,75 +2,81 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig } from 'vite';
 
-function readUiConfig(configRoot) {
+function sendJson(res, statusCode, payload) {
+  res.statusCode = statusCode;
+  res.setHeader('Content-Type', 'application/json');
+  res.end(typeof payload === 'string' ? payload : JSON.stringify(payload));
+}
+
+function readRequestBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+    });
+    req.on('end', () => resolve(raw));
+    req.on('error', reject);
+  });
+}
+
+function resolveSafeChildPath(rootDir, relPath) {
+  const target = path.resolve(rootDir, relPath);
+  const inside = target === rootDir || target.startsWith(`${rootDir}${path.sep}`);
+  return inside ? target : null;
+}
+
+function readJsonSafe(filePath, fallback = {}) {
   try {
-    const raw = fs.readFileSync(path.join(configRoot, 'uiSettings.json'), 'utf8');
-    return JSON.parse(raw);
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
   } catch {
-    return {};
+    return fallback;
   }
 }
 
 function configFilesMiddleware() {
   const configRoot = path.resolve(import.meta.dirname, 'src/config');
+  const engineCfg = readJsonSafe(path.join(configRoot, 'engineSettings.json'));
+  const devEndpoint = engineCfg.configStore?.devEndpoint ?? '/__config';
 
   function resolveConfigFile(reqUrl = '') {
     const cleanUrl = reqUrl.split('?')[0];
     const rel = decodeURIComponent(cleanUrl).replace(/^\/+/, '');
     if (!rel) return null;
-
-    const target = path.resolve(configRoot, rel);
-    const insideConfig = target === configRoot || target.startsWith(`${configRoot}${path.sep}`);
-    if (!insideConfig || !target.endsWith('.json')) return null;
-
+    const target = resolveSafeChildPath(configRoot, rel);
+    if (!target || !target.endsWith('.json')) return null;
     return target;
   }
 
   return {
     name: 'config-files-middleware',
     configureServer(server) {
-      server.middlewares.use('/__config', (req, res, next) => {
+      server.middlewares.use(devEndpoint, async (req, res, next) => {
         const filePath = resolveConfigFile(req.url);
         if (!filePath) {
-          res.statusCode = 400;
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ ok: false, error: 'Invalid config file path.' }));
+          sendJson(res, 400, { ok: false, error: 'Invalid config file path.' });
           return;
         }
 
         if (req.method === 'GET') {
           try {
             const content = fs.readFileSync(filePath, 'utf8');
-            res.statusCode = 200;
-            res.setHeader('Content-Type', 'application/json');
-            res.end(content);
+            sendJson(res, 200, content);
           } catch (err) {
-            res.statusCode = err.code === 'ENOENT' ? 404 : 500;
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ ok: false, error: err.message }));
+            sendJson(res, err.code === 'ENOENT' ? 404 : 500, { ok: false, error: err.message });
           }
           return;
         }
 
         if (req.method === 'POST') {
-          let raw = '';
-          req.on('data', (chunk) => {
-            raw += chunk;
-          });
-          req.on('end', () => {
-            try {
-              const parsed = JSON.parse(raw);
-              fs.mkdirSync(path.dirname(filePath), { recursive: true });
-              fs.writeFileSync(filePath, `${JSON.stringify(parsed, null, 2)}\n`, 'utf8');
-              res.statusCode = 200;
-              res.setHeader('Content-Type', 'application/json');
-              res.end(JSON.stringify({ ok: true }));
-            } catch (err) {
-              res.statusCode = 400;
-              res.setHeader('Content-Type', 'application/json');
-              res.end(JSON.stringify({ ok: false, error: err.message }));
-            }
-          });
+          try {
+            const raw = await readRequestBody(req);
+            const parsed = JSON.parse(raw);
+            fs.mkdirSync(path.dirname(filePath), { recursive: true });
+            fs.writeFileSync(filePath, `${JSON.stringify(parsed, null, 2)}\n`, 'utf8');
+            sendJson(res, 200, { ok: true });
+          } catch (err) {
+            sendJson(res, 400, { ok: false, error: err.message });
+          }
           return;
         }
 
@@ -92,9 +98,11 @@ function configFilesMiddleware() {
 function contentManifestPlugin() {
   const publicRoot = path.resolve(import.meta.dirname, 'public');
   const configRoot = path.resolve(import.meta.dirname, 'src/config');
+  const engineCfg = readJsonSafe(path.join(configRoot, 'engineSettings.json'));
+  const resolverCfg = engineCfg.assetResolver ?? {};
 
   function getContentRules() {
-    const uiCfg = readUiConfig(configRoot);
+    const uiCfg = readJsonSafe(path.join(configRoot, 'uiSettings.json'));
     const cbCfg = uiCfg.contentBrowser ?? {};
     const saveCfg = uiCfg.sceneSave ?? {};
 
@@ -114,6 +122,7 @@ function contentManifestPlugin() {
     return {
       allExts,
       folderRules,
+      rootLabel: cbCfg.rootLabel ?? resolverCfg.defaultRootName ?? 'public',
       sceneExt: String(saveCfg.extension ?? '.scene.json').toLowerCase(),
       defaultSaveDir: String(saveCfg.defaultDirectory ?? '').replace(/^\/+|\/+$/g, ''),
       defaultSaveName: String(saveCfg.defaultName ?? 'untitled'),
@@ -128,7 +137,7 @@ function contentManifestPlugin() {
 
   function scanTreeNode(absDir, relLogicalPath, activeFolderRule, rules) {
     const node = {
-      name: relLogicalPath ? path.posix.basename(relLogicalPath) : 'public',
+      name: relLogicalPath ? path.posix.basename(relLogicalPath) : rules.rootLabel,
       logicalPath: relLogicalPath,
       folderRule: activeFolderRule,
       directories: [],
@@ -196,9 +205,8 @@ function contentManifestPlugin() {
       clean = `${clean}${rules.sceneExt}`;
     }
 
-    const target = path.resolve(publicRoot, clean);
-    const insidePublic = target === publicRoot || target.startsWith(`${publicRoot}${path.sep}`);
-    if (!insidePublic) return null;
+    const target = resolveSafeChildPath(publicRoot, clean);
+    if (!target) return null;
 
     return {
       absPath: target,
@@ -228,24 +236,25 @@ function contentManifestPlugin() {
       };
 
       server.watcher.add(publicRoot);
-      server.watcher.on('add', scheduleBroadcast);
-      server.watcher.on('unlink', scheduleBroadcast);
-      server.watcher.on('addDir', scheduleBroadcast);
-      server.watcher.on('unlinkDir', scheduleBroadcast);
+      for (const evt of ['add', 'unlink', 'addDir', 'unlinkDir']) {
+        server.watcher.on(evt, scheduleBroadcast);
+      }
       server.watcher.on('change', (changedPath) => {
         if (path.resolve(changedPath) === path.join(configRoot, 'uiSettings.json')) {
           scheduleBroadcast(changedPath);
         }
       });
 
-      server.middlewares.use('/__content-manifest', (req, res, next) => {
+      const manifestEndpoint = resolverCfg.manifestDevEndpoint ?? '/__content-manifest';
+      const eventsEndpoint = resolverCfg.eventsEndpoint ?? '/__content-events';
+      const sceneSaveEndpoint = resolverCfg.sceneSaveEndpoint ?? '/__scene/save';
+
+      server.middlewares.use(manifestEndpoint, (req, res, next) => {
         if (req.method !== 'GET') return next();
-        res.statusCode = 200;
-        res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify(scanPublicContent(), null, 2));
+        sendJson(res, 200, JSON.stringify(scanPublicContent(), null, 2));
       });
 
-      server.middlewares.use('/__content-events', (req, res, next) => {
+      server.middlewares.use(eventsEndpoint, (req, res, next) => {
         if (req.method !== 'GET') return next();
         res.writeHead(200, {
           'Content-Type': 'text/event-stream',
@@ -257,46 +266,34 @@ function contentManifestPlugin() {
         req.on('close', () => sseClients.delete(res));
       });
 
-      server.middlewares.use('/__scene/save', (req, res, next) => {
+      server.middlewares.use(sceneSaveEndpoint, async (req, res, next) => {
         if (req.method !== 'POST') return next();
-        let raw = '';
-        req.on('data', (chunk) => {
-          raw += chunk;
-        });
-        req.on('end', () => {
-          try {
-            const rules = getContentRules();
-            const body = JSON.parse(raw);
-            const resolved = resolvePublicSaveTarget(body?.logicalPath, rules);
-            if (!resolved || !body?.data || typeof body.data !== 'object') {
-              res.statusCode = 400;
-              res.setHeader('Content-Type', 'application/json');
-              res.end(JSON.stringify({ ok: false, error: 'Invalid scene save payload or path.' }));
-              return;
-            }
-
-            fs.mkdirSync(path.dirname(resolved.absPath), { recursive: true });
-            fs.writeFileSync(
-              resolved.absPath,
-              `${JSON.stringify(body.data, null, 2)}\n`,
-              'utf8'
-            );
-
-            res.statusCode = 200;
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ ok: true, logicalPath: resolved.logicalPath }));
-          } catch (err) {
-            res.statusCode = 500;
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ ok: false, error: err.message }));
+        try {
+          const raw = await readRequestBody(req);
+          const rules = getContentRules();
+          const body = JSON.parse(raw);
+          const resolved = resolvePublicSaveTarget(body?.logicalPath, rules);
+          if (!resolved || !body?.data || typeof body.data !== 'object') {
+            sendJson(res, 400, { ok: false, error: 'Invalid scene save payload or path.' });
+            return;
           }
-        });
+
+          fs.mkdirSync(path.dirname(resolved.absPath), { recursive: true });
+          fs.writeFileSync(resolved.absPath, `${JSON.stringify(body.data, null, 2)}\n`, 'utf8');
+          sendJson(res, 200, { ok: true, logicalPath: resolved.logicalPath });
+        } catch (err) {
+          sendJson(res, 500, { ok: false, error: err.message });
+        }
       });
     },
     generateBundle() {
+      const prodFile = String(resolverCfg.manifestProdEndpoint ?? 'content-manifest.json').replace(
+        /^\/+/,
+        ''
+      );
       this.emitFile({
         type: 'asset',
-        fileName: 'content-manifest.json',
+        fileName: prodFile,
         source: JSON.stringify(scanPublicContent(), null, 2),
       });
     },
@@ -304,7 +301,7 @@ function contentManifestPlugin() {
 }
 
 export default defineConfig({
-  root: 'src/root',
+  root: 'src/app',
   publicDir: '../../public',
   plugins: [configFilesMiddleware(), contentManifestPlugin()],
   resolve: {

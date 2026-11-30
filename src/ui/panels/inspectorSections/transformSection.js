@@ -1,21 +1,18 @@
 import * as THREE from 'three';
 import defaultUiSettings from '@/config/uiSettings.json';
+import toolSettings from '@/config/toolSettings.json';
+import { roundToPrecision } from '@/utils/math.js';
 import { syncLightTransform } from '@/world/presetLight.js';
 import { attachUeNumericScrubber } from '@/utils/numericScrubber.js';
 
 const DEG2RAD = THREE.MathUtils.DEG2RAD;
 const RAD2DEG = THREE.MathUtils.RAD2DEG;
+const TRANSFORM_SETTINGS = toolSettings.transformSection;
 
-function roundToPrecision(value, precision) {
-  const factor = 10 ** precision;
-  const rounded = Math.round((Number(value) + Number.EPSILON) * factor) / factor;
-  return Object.is(rounded, -0) ? 0 : rounded;
-}
-
-export const order = 10;
+export const order = TRANSFORM_SETTINGS.order;
 
 export function getTitle(config) {
-  return config?.inspectorPanel?.transformSectionTitle ?? 'Transform';
+  return config?.inspectorPanel?.transformSectionTitle ?? defaultUiSettings.inspectorPanel.transformSectionTitle;
 }
 
 export function createSection({ eventBus, config = defaultUiSettings }) {
@@ -195,7 +192,7 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
     const inspCfg = getInspCfg();
     const isMulti = selectedObjects.length > 1;
     const obj = isMulti ? null : selectedObjects[0];
-    const multipleLabel = inspCfg.multipleValueText ?? 'Multiple';
+    const multipleLabel = inspCfg.multipleValueText;
     const axesCfg = inspCfg.axes ?? [];
     const fallbackCssVar = inspCfg.fallbackCssVar;
 
@@ -287,7 +284,7 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
       resetBtn.type = 'button';
       resetBtn.className = 'hud-insp__reset-btn';
       resetBtn.title = rowCfg.resetTitle;
-      resetBtn.textContent = '↺';
+      resetBtn.textContent = TRANSFORM_SETTINGS.resetGlyph;
       resetBtn.disabled = isMulti || isScaleLocked;
       resetBtn.classList.toggle('is-default', isMulti || isScaleLocked || isRowAtDefault(obj, rowCfg));
 

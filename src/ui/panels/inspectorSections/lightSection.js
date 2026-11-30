@@ -1,8 +1,12 @@
 import * as THREE from 'three';
+import toolSettings from '@/config/toolSettings.json';
+import { clamp, roundToPrecision } from '@/utils/math.js';
 import { attachUeNumericScrubber } from '@/utils/numericScrubber.js';
 
-export const title = 'Light';
-export const order = 20;
+const LIGHT_SETTINGS = toolSettings.lightSection;
+
+export const title = LIGHT_SETTINGS.title;
+export const order = LIGHT_SETTINGS.order;
 
 export function supports(selectedObjects) {
   return Array.isArray(selectedObjects) && selectedObjects.length === 1 && Boolean(selectedObjects[0]?.isLight);
@@ -22,7 +26,7 @@ export function createSection({ eventBus }) {
   body.className = 'hud-insp__light-grid';
   body.style.display = 'flex';
   body.style.flexDirection = 'column';
-  body.style.gap = 'calc(6px * var(--ui-scale, 1))';
+  body.style.gap = `calc(${LIGHT_SETTINGS.gapPx}px * var(--ui-scale, 1))`;
 
   el.append(heading, body);
 
@@ -35,7 +39,12 @@ export function createSection({ eventBus }) {
     });
   };
 
-  const makeNumberRow = (labelText, { get, set, step = 0.1, precision = 2, min = 0, max = Infinity }) => {
+  const makeNumberRow = (labelText, fieldCfg, { get, set }) => {
+    const step = fieldCfg.step;
+    const precision = fieldCfg.precision;
+    const min = fieldCfg.min ?? 0;
+    const max = fieldCfg.max ?? Infinity;
+
     const row = document.createElement('div');
     row.className = 'hud-vtb__form-row';
 
@@ -54,7 +63,7 @@ export function createSection({ eventBus }) {
         input.value = String(get());
         return;
       }
-      const next = Math.min(max, Math.max(min, parsed));
+      const next = clamp(parsed, min, max);
       input.value = String(next);
       set(next);
     };
@@ -97,11 +106,12 @@ export function createSection({ eventBus }) {
     body.innerHTML = '';
     if (!activeLight) return;
 
-    // 1. Color
+    const { labels, fields } = LIGHT_SETTINGS;
+
     const colorRow = document.createElement('div');
     colorRow.className = 'hud-vtb__form-row';
     const colorLabel = document.createElement('span');
-    colorLabel.textContent = 'Color';
+    colorLabel.textContent = labels.color;
     const colorInput = document.createElement('input');
     colorInput.type = 'color';
     colorInput.value = `#${activeLight.color.getHexString()}`;
@@ -112,100 +122,76 @@ export function createSection({ eventBus }) {
     colorRow.append(colorLabel, colorInput);
     body.appendChild(colorRow);
 
-    // 2. Intensity
     body.appendChild(
-      makeNumberRow('Intensity', {
+      makeNumberRow(labels.intensity, fields.intensity, {
         get: () => activeLight.intensity,
         set: (v) => {
           activeLight.intensity = v;
           emitChanged('intensity');
         },
-        step: 0.1,
-        precision: 2,
-        min: 0,
       })
     );
 
-    // 3. Distance / Attenuation Range (PointLight & SpotLight)
     if (activeLight.isPointLight || activeLight.isSpotLight) {
       body.appendChild(
-        makeNumberRow('Range (m)', {
+        makeNumberRow(labels.distance, fields.distance, {
           get: () => activeLight.distance,
           set: (v) => {
             activeLight.distance = v;
             emitChanged('distance');
           },
-          step: 0.5,
-          precision: 2,
-          min: 0,
         })
       );
     }
 
-    // 4. Cone Angle & Penumbra (SpotLight)
     if (activeLight.isSpotLight) {
       body.appendChild(
-        makeNumberRow('Cone Angle (°)', {
-          get: () => Math.round(activeLight.angle * THREE.MathUtils.RAD2DEG * 100) / 100,
+        makeNumberRow(labels.coneAngle, fields.coneAngle, {
+          get: () =>
+            roundToPrecision(activeLight.angle * THREE.MathUtils.RAD2DEG, fields.coneAngle.precision),
           set: (deg) => {
             activeLight.angle = deg * THREE.MathUtils.DEG2RAD;
             emitChanged('angle');
           },
-          step: 0.5,
-          precision: 2,
-          min: 1,
-          max: 89,
         })
       );
       body.appendChild(
-        makeNumberRow('Penumbra', {
+        makeNumberRow(labels.penumbra, fields.penumbra, {
           get: () => activeLight.penumbra,
           set: (v) => {
             activeLight.penumbra = v;
             emitChanged('penumbra');
           },
-          step: 0.02,
-          precision: 2,
-          min: 0,
-          max: 1,
         })
       );
     }
 
-    // 5. Width & Height (RectAreaLight)
     if (activeLight.isRectAreaLight) {
       body.appendChild(
-        makeNumberRow('Width (m)', {
+        makeNumberRow(labels.width, fields.width, {
           get: () => activeLight.width,
           set: (v) => {
             activeLight.width = v;
             emitChanged('width');
           },
-          step: 0.1,
-          precision: 2,
-          min: 0.05,
         })
       );
       body.appendChild(
-        makeNumberRow('Height (m)', {
+        makeNumberRow(labels.height, fields.height, {
           get: () => activeLight.height,
           set: (v) => {
             activeLight.height = v;
             emitChanged('height');
           },
-          step: 0.1,
-          precision: 2,
-          min: 0.05,
         })
       );
     }
 
-    // 6. Cast Shadows (Directional, Point, Spot)
     if (!activeLight.isRectAreaLight) {
       const shadowRow = document.createElement('label');
       shadowRow.className = 'hud-ed__check-row';
       const shadowLabel = document.createElement('span');
-      shadowLabel.textContent = 'Cast Shadows';
+      shadowLabel.textContent = labels.castShadow;
       const shadowCheck = document.createElement('input');
       shadowCheck.type = 'checkbox';
       shadowCheck.checked = Boolean(activeLight.castShadow);

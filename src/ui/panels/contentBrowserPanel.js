@@ -1,18 +1,21 @@
 import defaultUiSettings from '@/config/uiSettings.json';
+import previewSettings from '@/config/previewSettings.json';
 import { AssetPreviewRenderer } from '@/ui/assetPreviewRenderer.js';
+import { getUiScale, preventNonInputTextSelection } from '@/ui/panels/shared/domHelpers.js';
+import {
+  collectBrowserEntries,
+  formatCenterText,
+} from '@/ui/panels/contentBrowser/browserEntries.js';
+import { attachMarqueeSelection } from '@/ui/panels/contentBrowser/browserMarquee.js';
+import { attachAssetCardDrag } from '@/ui/panels/contentBrowser/browserDragSource.js';
 
-function scoreRelevance(name, query) {
-  const n = name.toLowerCase();
-  const q = query.toLowerCase();
-  if (n === q) return 0;
-  if (n.startsWith(q)) return 1;
-  if (n.includes(q)) return 2;
-  return 99;
-}
-
-function rectsIntersect(a, b) {
-  return !(a.right < b.left || a.left > b.right || a.bottom < b.top || a.top > b.bottom);
-}
+const CB_DEFAULTS = previewSettings.contentBrowser.defaults;
+const CB_LABELS = previewSettings.contentBrowser.labels;
+const CB_TREE = previewSettings.contentBrowser.tree;
+const CB_TIMING = previewSettings.contentBrowser.timing;
+const CB_RELEVANCE = previewSettings.contentBrowser.relevance;
+const CB_MARQUEE = previewSettings.contentBrowser.marquee;
+const CB_DRAG = previewSettings.contentBrowser.assetDrag;
 
 export class ContentBrowserPanel {
   constructor({ eventBus, assetResolver, config = defaultUiSettings }) {
@@ -26,10 +29,10 @@ export class ContentBrowserPanel {
     };
     this.config.contentBrowser = cbCfg;
 
-    this.rootLabel = cbCfg.rootLabel ?? 'public';
+    this.rootLabel = cbCfg.rootLabel ?? CB_DEFAULTS.rootLabel;
     this.categories = cbCfg.categories;
     this.folderRules = cbCfg.folderRules ?? {};
-    this.previewImages = Boolean(cbCfg.previewImages ?? true);
+    this.previewImages = Boolean(cbCfg.previewImages ?? CB_DEFAULTS.previewImages);
     this.previewFormats = {
       ...defaultUiSettings.contentBrowser.previewFormats,
       ...(cbCfg.previewFormats ?? {}),
@@ -37,11 +40,10 @@ export class ContentBrowserPanel {
     this.config.contentBrowser.previewFormats = { ...this.previewFormats };
     this.searchMinChars = cbCfg.searchMinChars;
 
-    const initialScale = (Number(this.config.uiScale?.value ?? 100) || 100) / 100;
     this._previewRenderer = new AssetPreviewRenderer({
       assetResolver: this.assetResolver,
-      resolution: cbCfg.previewResolution ?? 160,
-      uiScale: initialScale,
+      resolution: cbCfg.previewResolution ?? CB_DEFAULTS.previewResolutionPx,
+      uiScale: getUiScale(this.config),
     });
 
     this._categoryOrder = new Map(this.categories.map((c, idx) => [c.id, idx]));
@@ -50,7 +52,7 @@ export class ContentBrowserPanel {
     this.hierarchyVisible = Boolean(cbCfg.hierarchyVisible);
     this.filtersVisible = Boolean(cbCfg.filtersVisible);
     this._activeFilters = new Set(cbCfg.activeFilters ?? this.categories.map((c) => c.id));
-    this._expandedNodes = new Set(cbCfg.expandedNodes ?? ['']);
+    this._expandedNodes = new Set(cbCfg.expandedNodes ?? CB_DEFAULTS.expandedNodes);
 
     this._currentPath = '';
     this._selectedKeys = new Set();
@@ -66,42 +68,42 @@ export class ContentBrowserPanel {
     this.el.className = 'hud-panel hud-content-browser';
     this.el.setAttribute('data-ui-interactive', 'true');
 
-    this.el.addEventListener('selectstart', (e) => {
-      if (e.target !== this._searchInput) {
-        e.preventDefault();
-      }
+    preventNonInputTextSelection(this.el, (target) => target === this._searchInput, {
+      clearOnMouseUp: true,
     });
 
-    this.el.addEventListener('mousedown', (e) => {
-      if (e.target !== this._searchInput) {
-        if (document.activeElement === this._searchInput) {
-          this._searchInput.blur();
+    this._buildDom();
+    this._disposeMarquee = attachMarqueeSelection({
+      gridEl: this._gridEl,
+      marqueeEl: this._marqueeEl,
+      getCardElements: () => this._cardElements,
+      getSelectedKeys: () => this._selectedKeys,
+      setSelectedKeys: (next) => {
+        this._selectedKeys = next;
+      },
+      onSyncSelection: () => this._syncSelectionVisuals(),
+      onClearSelection: () => {
+        if (this._selectedKeys.size > 0) {
+          this._selectedKeys.clear();
+          this._lastAnchorKey = null;
+          this._syncSelectionVisuals();
         }
-        e.preventDefault();
-      }
+      },
+      cfg: CB_MARQUEE,
     });
 
-    this.el.addEventListener('mouseup', (e) => {
-      if (e.target !== this._searchInput) {
-        window.getSelection()?.removeAllRanges?.();
-      }
-    });
+    this._unsubs = this._bindEvents();
+    this._syncPaneVisibility();
+  }
 
-    this.el.addEventListener('dblclick', (e) => {
-      if (e.target !== this._searchInput) {
-        e.preventDefault();
-        window.getSelection()?.removeAllRanges?.();
-      }
-    });
-
-    // 1. Top Toolbar
+  _buildDom() {
     this.header = document.createElement('div');
     this.header.className = 'hud-panel__header hud-cb__header';
 
     this._toggleHierarchyBtn = document.createElement('button');
     this._toggleHierarchyBtn.type = 'button';
     this._toggleHierarchyBtn.className = 'hud-panel__control hud-cb__toggle-btn';
-    this._toggleHierarchyBtn.textContent = 'Hierarchy';
+    this._toggleHierarchyBtn.textContent = CB_LABELS.hierarchy;
     this._toggleHierarchyBtn.addEventListener('click', () => {
       this.hierarchyVisible = !this.hierarchyVisible;
       this.config.contentBrowser.hierarchyVisible = this.hierarchyVisible;
@@ -112,7 +114,7 @@ export class ContentBrowserPanel {
     this._toggleFiltersBtn = document.createElement('button');
     this._toggleFiltersBtn.type = 'button';
     this._toggleFiltersBtn.className = 'hud-panel__control hud-cb__toggle-btn';
-    this._toggleFiltersBtn.textContent = 'Filters';
+    this._toggleFiltersBtn.textContent = CB_LABELS.filters;
     this._toggleFiltersBtn.addEventListener('click', () => {
       this.filtersVisible = !this.filtersVisible;
       this.config.contentBrowser.filtersVisible = this.filtersVisible;
@@ -123,13 +125,13 @@ export class ContentBrowserPanel {
     this._backBtn = document.createElement('button');
     this._backBtn.type = 'button';
     this._backBtn.className = 'hud-panel__control hud-cb__icon-btn';
-    this._backBtn.textContent = '←';
+    this._backBtn.textContent = CB_LABELS.back;
     this._backBtn.addEventListener('click', () => this._stepHistory(-1));
 
     this._fwdBtn = document.createElement('button');
     this._fwdBtn.type = 'button';
     this._fwdBtn.className = 'hud-panel__control hud-cb__icon-btn';
-    this._fwdBtn.textContent = '→';
+    this._fwdBtn.textContent = CB_LABELS.forward;
     this._fwdBtn.addEventListener('click', () => this._stepHistory(1));
 
     this._breadcrumbEl = document.createElement('div');
@@ -147,7 +149,7 @@ export class ContentBrowserPanel {
     this._searchClearBtn = document.createElement('button');
     this._searchClearBtn.type = 'button';
     this._searchClearBtn.className = 'hud-cb__search-clear';
-    this._searchClearBtn.textContent = '×';
+    this._searchClearBtn.textContent = CB_LABELS.clearSearch;
     this._searchClearBtn.style.display = 'none';
     this._searchClearBtn.addEventListener('click', () => {
       this._searchInput.value = '';
@@ -176,7 +178,6 @@ export class ContentBrowserPanel {
     });
 
     this._searchWrap.append(this._searchInput, this._searchClearBtn);
-
     this.header.append(
       this._toggleHierarchyBtn,
       this._toggleFiltersBtn,
@@ -186,7 +187,6 @@ export class ContentBrowserPanel {
       this._searchWrap
     );
 
-    // 2. Main Split Body
     this.body = document.createElement('div');
     this.body.className = 'hud-cb__body';
 
@@ -204,17 +204,16 @@ export class ContentBrowserPanel {
     this._marqueeEl.style.display = 'none';
     this._gridEl.appendChild(this._marqueeEl);
 
-    this._bindMarqueeSelection();
-
     this.body.append(this._treeEl, this._filtersEl, this._gridEl);
 
-    // 3. Footer Status Bar
     this._footerEl = document.createElement('div');
     this._footerEl.className = 'hud-cb__footer';
 
     this.el.append(this.header, this.body, this._footerEl);
+  }
 
-    this._unsubs = [
+  _bindEvents() {
+    return [
       this.eventBus?.on?.('content:manifestUpdated', () => {
         this._previewRenderer.clearCache();
         if (this._currentPath && !this.assetResolver?.getDirectoryNode?.(this._currentPath)) {
@@ -251,95 +250,15 @@ export class ContentBrowserPanel {
           if (this._previewRenderer?.setUiScale?.(nextScale)) {
             this._renderGrid();
           }
-        }, 120);
+        }, CB_TIMING.scaleDebounceMs);
       }),
     ].filter(Boolean);
-
-    this._syncPaneVisibility();
   }
 
   _isPreviewAllowedForEntry(entry) {
     if (!this.previewImages || entry.kind !== 'asset') return false;
     if (this.previewFormats[entry.catId] === false) return false;
     return this._previewRenderer.canPreview(entry.item.logicalPath);
-  }
-
-  _bindMarqueeSelection() {
-    let dragging = false;
-    let moved = false;
-    let startClientX = 0;
-    let startClientY = 0;
-    let baseSelection = new Set();
-
-    const onPointerMove = (e) => {
-      if (!dragging) return;
-      const dx = e.clientX - startClientX;
-      const dy = e.clientY - startClientY;
-      if (!moved && Math.hypot(dx, dy) < 4) return;
-      moved = true;
-
-      const bz = Math.min(5, Math.max(0.25, window.devicePixelRatio || 1));
-      const gridRect = this._gridEl.getBoundingClientRect();
-      const selLeft = Math.min(startClientX, e.clientX);
-      const selTop = Math.min(startClientY, e.clientY);
-      const selRight = Math.max(startClientX, e.clientX);
-      const selBottom = Math.max(startClientY, e.clientY);
-
-      const clampedLeft = Math.max(gridRect.left, selLeft);
-      const clampedTop = Math.max(gridRect.top, selTop);
-      const clampedRight = Math.min(gridRect.right, selRight);
-      const clampedBottom = Math.min(gridRect.bottom, selBottom);
-
-      this._marqueeEl.style.display = 'block';
-      this._marqueeEl.style.left = `${(clampedLeft - gridRect.left) * bz + this._gridEl.scrollLeft}px`;
-      this._marqueeEl.style.top = `${(clampedTop - gridRect.top) * bz + this._gridEl.scrollTop}px`;
-      this._marqueeEl.style.width = `${Math.max(0, (clampedRight - clampedLeft) * bz)}px`;
-      this._marqueeEl.style.height = `${Math.max(0, (clampedBottom - clampedTop) * bz)}px`;
-
-      const boxRect = {
-        left: clampedLeft,
-        top: clampedTop,
-        right: clampedRight,
-        bottom: clampedBottom,
-      };
-
-      const nextSelected = new Set(baseSelection);
-      for (const [key, cardEl] of this._cardElements.entries()) {
-        const cardRect = cardEl.getBoundingClientRect();
-        if (rectsIntersect(boxRect, cardRect)) {
-          nextSelected.add(key);
-        }
-      }
-
-      this._selectedKeys = nextSelected;
-      this._syncSelectionVisuals();
-    };
-
-    const onPointerUp = () => {
-      if (!dragging) return;
-      dragging = false;
-      this._marqueeEl.style.display = 'none';
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
-
-      if (!moved && this._selectedKeys.size > 0) {
-        this._selectedKeys.clear();
-        this._lastAnchorKey = null;
-        this._syncSelectionVisuals();
-      }
-    };
-
-    this._gridEl.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || e.target !== this._gridEl) return;
-      dragging = true;
-      moved = false;
-      startClientX = e.clientX;
-      startClientY = e.clientY;
-      baseSelection = e.ctrlKey || e.metaKey ? new Set(this._selectedKeys) : new Set();
-
-      window.addEventListener('pointermove', onPointerMove);
-      window.addEventListener('pointerup', onPointerUp);
-    });
   }
 
   _handleCardClick(e, entry) {
@@ -383,47 +302,11 @@ export class ContentBrowserPanel {
     const total = this._renderedEntries.length;
     const selectedCount = [...this._selectedKeys].filter((k) => this._cardElements.has(k)).length;
     this._footerEl.textContent =
-      selectedCount > 0 ? `${total} items (${selectedCount} selected)` : `${total} items`;
-  }
-
-  _resolveCategory(ext) {
-    const lower = String(ext ?? '').toLowerCase();
-    return (
-      this.categories.find((cat) =>
-        (cat.extensions ?? []).some((e) => lower === e.toLowerCase())
-      ) ?? this.categories[this.categories.length - 1]
-    );
-  }
-
-  _getFolderCategoryMeta() {
-    return this.categories.find((c) => c.id === 'folder') ?? this.categories[0];
-  }
-
-  _isAllowedByFolderRule(item, folderRule) {
-    if (!folderRule || !this.folderRules[folderRule]) return true;
-    const lower = String(item.fileName ?? item.logicalPath ?? '').toLowerCase();
-    return this.folderRules[folderRule].some((ext) => lower.endsWith(ext.toLowerCase()));
-  }
-
-  _formatCenterText(entry) {
-    if (entry.kind === 'folder') return 'FOLDER';
-    const rawExt = String(entry.item?.ext ?? '').replace(/^\./, '');
-    return (rawExt || entry.catLabel || 'FILE').toUpperCase();
-  }
-
-  _compareEntries(a, b) {
-    if (a.rank !== undefined && b.rank !== undefined && a.rank !== b.rank) {
-      return a.rank - b.rank;
-    }
-    if (this._committedQuery && a.name.length !== b.name.length) {
-      return a.name.length - b.name.length;
-    }
-    const orderA = this._categoryOrder.get(a.catId) ?? 999;
-    const orderB = this._categoryOrder.get(b.catId) ?? 999;
-    if (orderA !== orderB) {
-      return orderA - orderB;
-    }
-    return a.name.localeCompare(b.name);
+      selectedCount > 0
+        ? CB_LABELS.itemsSelected
+            .replace('{total}', String(total))
+            .replace('{selected}', String(selectedCount))
+        : CB_LABELS.itemsCount.replace('{total}', String(total));
   }
 
   _emitConfigChanged() {
@@ -512,7 +395,7 @@ export class ContentBrowserPanel {
       if (idx > 0) {
         const sep = document.createElement('span');
         sep.className = 'hud-cb__crumb-sep';
-        sep.textContent = '›';
+        sep.textContent = CB_LABELS.crumbSeparator;
         this._breadcrumbEl.appendChild(sep);
       }
       const btn = document.createElement('button');
@@ -524,7 +407,7 @@ export class ContentBrowserPanel {
     });
 
     const currentLabel = crumbs[crumbs.length - 1]?.label ?? this.rootLabel;
-    this._searchInput.placeholder = `Search ${currentLabel}...`;
+    this._searchInput.placeholder = CB_LABELS.searchPlaceholder.replace('{name}', currentLabel);
   }
 
   _renderTree() {
@@ -542,11 +425,15 @@ export class ContentBrowserPanel {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `hud-cb__tree-item${isActive ? ' is-active' : ''}`;
-      btn.style.paddingLeft = `calc(${6 + depth * 14}px * var(--ui-scale, 1))`;
+      btn.style.paddingLeft = `calc(${CB_TREE.basePaddingPx + depth * CB_TREE.indentPx}px * var(--ui-scale, 1))`;
 
       const caret = document.createElement('span');
       caret.className = 'hud-cb__tree-caret';
-      caret.textContent = hasChildren ? (isExpanded ? '▾' : '▸') : '';
+      caret.textContent = hasChildren
+        ? isExpanded
+          ? CB_LABELS.treeExpanded
+          : CB_LABELS.treeCollapsed
+        : '';
       if (hasChildren) {
         caret.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -584,13 +471,13 @@ export class ContentBrowserPanel {
     headerRow.className = 'hud-cb__filters-header';
 
     const title = document.createElement('span');
-    title.textContent = 'Categories';
+    title.textContent = CB_LABELS.categories;
 
     const allSelected = this._activeFilters.size === this.categories.length;
     const toggleAllBtn = document.createElement('button');
     toggleAllBtn.type = 'button';
     toggleAllBtn.className = 'hud-cb__filters-reset';
-    toggleAllBtn.textContent = allSelected ? 'None' : 'All';
+    toggleAllBtn.textContent = allSelected ? CB_LABELS.filtersNone : CB_LABELS.filtersAll;
     toggleAllBtn.addEventListener('click', () => {
       if (this._activeFilters.size === this.categories.length) {
         this._activeFilters.clear();
@@ -636,95 +523,6 @@ export class ContentBrowserPanel {
     }
   }
 
-  _collectEntries() {
-    const startNode =
-      this.assetResolver?.getDirectoryNode?.(this._currentPath) ??
-      this.assetResolver?.getManifest?.()?.tree;
-    if (!startNode) return [];
-
-    const query = this._committedQuery;
-    const folderCat = this._getFolderCategoryMeta();
-    const folderAllowed = this._activeFilters.has(folderCat.id);
-    const results = [];
-
-    if (query) {
-      const walkSearch = (node, includeSelf = false) => {
-        if (includeSelf && folderAllowed) {
-          const rank = scoreRelevance(node.name, query);
-          if (rank < 99) {
-            results.push({
-              key: `folder:${node.logicalPath}`,
-              kind: 'folder',
-              catId: folderCat.id,
-              catLabel: folderCat.label,
-              name: node.name,
-              rank,
-              onOpen: () => this._navigate(node.logicalPath),
-            });
-          }
-        }
-
-        for (const item of node.files ?? []) {
-          if (!this._isAllowedByFolderRule(item, node.folderRule)) continue;
-          const cat = this._resolveCategory(item.ext);
-          if (!this._activeFilters.has(cat.id)) continue;
-
-          const rank = scoreRelevance(item.name, query);
-          if (rank >= 99) continue;
-
-          results.push({
-            key: `asset:${item.logicalPath}`,
-            kind: 'asset',
-            catId: cat.id,
-            catLabel: cat.label,
-            name: item.name,
-            rank,
-            item,
-          });
-        }
-
-        for (const dir of node.directories ?? []) {
-          walkSearch(dir, true);
-        }
-      };
-
-      walkSearch(startNode, false);
-      results.sort((a, b) => this._compareEntries(a, b));
-      return results;
-    }
-
-    if (folderAllowed) {
-      for (const dir of startNode.directories ?? []) {
-        results.push({
-          key: `folder:${dir.logicalPath}`,
-          kind: 'folder',
-          catId: folderCat.id,
-          catLabel: folderCat.label,
-          name: dir.name,
-          onOpen: () => this._navigate(dir.logicalPath),
-        });
-      }
-    }
-
-    for (const item of startNode.files ?? []) {
-      if (!this._isAllowedByFolderRule(item, startNode.folderRule)) continue;
-      const cat = this._resolveCategory(item.ext);
-      if (!this._activeFilters.has(cat.id)) continue;
-
-      results.push({
-        key: `asset:${item.logicalPath}`,
-        kind: 'asset',
-        catId: cat.id,
-        catLabel: cat.label,
-        name: item.name,
-        item,
-      });
-    }
-
-    results.sort((a, b) => this._compareEntries(a, b));
-    return results;
-  }
-
   _attachPreviewVisual(previewEl, entry, fallbackGlyphEl) {
     const logicalPath = entry.item.logicalPath;
     const cachedUrl = this._previewRenderer.getCached(logicalPath);
@@ -750,8 +548,93 @@ export class ContentBrowserPanel {
     });
   }
 
+  _buildCardElement(entry) {
+    const isSelected = this._selectedKeys.has(entry.key);
+    const card = document.createElement('div');
+    card.role = 'button';
+    card.tabIndex = 0;
+    card.className = `hud-cb__card${isSelected ? ' is-selected' : ''}`;
+    card.style.setProperty('--cat-color', `var(--cb-cat-${entry.catId})`);
+    card.title = entry.kind === 'folder' ? entry.name : entry.item.logicalPath;
+
+    const preview = document.createElement('div');
+    preview.className = 'hud-cb__preview';
+
+    const badge = document.createElement('span');
+    badge.className = 'hud-cb__badge';
+    badge.textContent = entry.catLabel;
+    preview.appendChild(badge);
+
+    const glyph = document.createElement('span');
+    glyph.className =
+      entry.kind === 'folder'
+        ? 'hud-cb__glyph hud-cb__glyph--folder'
+        : 'hud-cb__glyph hud-cb__glyph--type';
+    glyph.textContent =
+      entry.kind === 'folder' ? CB_LABELS.folderGlyph : formatCenterText(entry, CB_LABELS);
+    preview.appendChild(glyph);
+
+    if (this._isPreviewAllowedForEntry(entry)) {
+      this._attachPreviewVisual(preview, entry, glyph);
+    }
+
+    const nameEl = document.createElement('span');
+    nameEl.className = 'hud-cb__name';
+    nameEl.textContent = entry.name;
+
+    card.append(preview, nameEl);
+
+    if (entry.kind === 'asset') {
+      card.addEventListener('pointerenter', () => {
+        this.eventBus?.emit?.('content:hoverAsset', {
+          ...entry.item,
+          category: entry.item.folder,
+        });
+      });
+      attachAssetCardDrag(card, entry.item, {
+        eventBus: this.eventBus,
+        thresholdPx: CB_DRAG.thresholdPx,
+      });
+    }
+
+    card.addEventListener('click', (e) => this._handleCardClick(e, entry));
+    card.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      if (entry.kind === 'folder') {
+        entry.onOpen();
+        return;
+      }
+
+      const selectedAssets = this._renderedEntries.filter(
+        (item) => item.kind === 'asset' && this._selectedKeys.has(item.key)
+      );
+      const targets = selectedAssets.length > 0 ? selectedAssets : [entry];
+      for (const target of targets) {
+        this.eventBus?.emit?.('content:activateAsset', {
+          ...target.item,
+          category: target.item.folder,
+        });
+      }
+    });
+
+    return card;
+  }
+
   _renderGrid() {
-    const entries = this._collectEntries();
+    const startNode =
+      this.assetResolver?.getDirectoryNode?.(this._currentPath) ??
+      this.assetResolver?.getManifest?.()?.tree;
+    const entries = collectBrowserEntries({
+      startNode,
+      query: this._committedQuery,
+      categories: this.categories,
+      categoryOrder: this._categoryOrder,
+      activeFilters: this._activeFilters,
+      folderRules: this.folderRules,
+      onOpenFolder: (path) => this._navigate(path),
+      relevance: CB_RELEVANCE,
+    });
+
     this._renderedEntries = entries;
     this._cardElements.clear();
 
@@ -762,142 +645,12 @@ export class ContentBrowserPanel {
       const empty = document.createElement('div');
       empty.className = 'hud-cb__empty';
       empty.textContent = this._committedQuery
-        ? `No results for "${this._committedQuery}".`
-        : 'No matching items.';
+        ? CB_LABELS.emptyNoResults.replace('{query}', this._committedQuery)
+        : CB_LABELS.emptyDefault;
       this._gridEl.appendChild(empty);
     } else {
       for (const entry of entries) {
-        const isSelected = this._selectedKeys.has(entry.key);
-        const card = document.createElement('div');
-        card.role = 'button';
-        card.tabIndex = 0;
-        card.className = `hud-cb__card${isSelected ? ' is-selected' : ''}`;
-        card.style.setProperty('--cat-color', `var(--cb-cat-${entry.catId})`);
-        card.title = entry.kind === 'folder' ? entry.name : entry.item.logicalPath;
-
-        const preview = document.createElement('div');
-        preview.className = 'hud-cb__preview';
-
-        const badge = document.createElement('span');
-        badge.className = 'hud-cb__badge';
-        badge.textContent = entry.catLabel;
-        preview.appendChild(badge);
-
-        const glyph = document.createElement('span');
-        glyph.className =
-          entry.kind === 'folder'
-            ? 'hud-cb__glyph hud-cb__glyph--folder'
-            : 'hud-cb__glyph hud-cb__glyph--type';
-        glyph.textContent =
-          entry.kind === 'folder' ? '📁' : this._formatCenterText(entry);
-        preview.appendChild(glyph);
-
-        if (this._isPreviewAllowedForEntry(entry)) {
-          this._attachPreviewVisual(preview, entry, glyph);
-        }
-
-        const nameEl = document.createElement('span');
-        nameEl.className = 'hud-cb__name';
-        nameEl.textContent = entry.name;
-
-        card.append(preview, nameEl);
-
-        if (entry.kind === 'asset') {
-          card.addEventListener('pointerenter', () => {
-            this.eventBus?.emit?.('content:hoverAsset', {
-              ...entry.item,
-              category: entry.item.folder,
-            });
-          });
-        }
-
-        card.addEventListener('click', (e) => this._handleCardClick(e, entry));
-
-        if (entry.kind === 'asset') {
-          card.addEventListener('pointerdown', (e) => {
-            if (e.button !== 0) return;
-            const startX = e.clientX;
-            const startY = e.clientY;
-            let draggingAsset = false;
-
-            const payload = {
-              ...entry.item,
-              category: entry.item.folder,
-            };
-
-            const onMove = (moveEvt) => {
-              if (!draggingAsset) {
-                if (Math.hypot(moveEvt.clientX - startX, moveEvt.clientY - startY) < 6) {
-                  return;
-                }
-                draggingAsset = true;
-                this.eventBus?.emit?.('content:dragStart', {
-                  item: payload,
-                  clientX: moveEvt.clientX,
-                  clientY: moveEvt.clientY,
-                });
-              }
-
-              this.eventBus?.emit?.('content:dragMove', {
-                item: payload,
-                clientX: moveEvt.clientX,
-                clientY: moveEvt.clientY,
-              });
-            };
-
-            const onUp = (upEvt) => {
-              window.removeEventListener('pointermove', onMove);
-              window.removeEventListener('pointerup', onUp);
-              window.removeEventListener('pointercancel', onCancel);
-
-              if (draggingAsset) {
-                this.eventBus?.emit?.('content:dragEnd', {
-                  item: payload,
-                  clientX: upEvt.clientX,
-                  clientY: upEvt.clientY,
-                  cancelled: false,
-                });
-              }
-            };
-
-            const onCancel = () => {
-              window.removeEventListener('pointermove', onMove);
-              window.removeEventListener('pointerup', onUp);
-              window.removeEventListener('pointercancel', onCancel);
-
-              if (draggingAsset) {
-                this.eventBus?.emit?.('content:dragEnd', {
-                  item: payload,
-                  cancelled: true,
-                });
-              }
-            };
-
-            window.addEventListener('pointermove', onMove);
-            window.addEventListener('pointerup', onUp);
-            window.addEventListener('pointercancel', onCancel);
-          });
-        }
-
-        card.addEventListener('dblclick', (e) => {
-          e.stopPropagation();
-          if (entry.kind === 'folder') {
-            entry.onOpen();
-            return;
-          }
-
-          const selectedAssets = this._renderedEntries.filter(
-            (item) => item.kind === 'asset' && this._selectedKeys.has(item.key)
-          );
-          const targets = selectedAssets.length > 0 ? selectedAssets : [entry];
-          for (const target of targets) {
-            this.eventBus?.emit?.('content:activateAsset', {
-              ...target.item,
-              category: target.item.folder,
-            });
-          }
-        });
-
+        const card = this._buildCardElement(entry);
         this._cardElements.set(entry.key, card);
         this._gridEl.appendChild(card);
       }
@@ -959,12 +712,14 @@ export class ContentBrowserPanel {
 
   resetToDefault() {
     const def = defaultUiSettings.contentBrowser ?? {};
-    this.hierarchyVisible = Boolean(def.hierarchyVisible ?? true);
-    this.filtersVisible = Boolean(def.filtersVisible ?? true);
+    this.hierarchyVisible = Boolean(def.hierarchyVisible ?? CB_DEFAULTS.hierarchyVisible);
+    this.filtersVisible = Boolean(def.filtersVisible ?? CB_DEFAULTS.filtersVisible);
     this._activeFilters = new Set(
       Array.isArray(def.activeFilters) ? def.activeFilters : this.categories.map((c) => c.id)
     );
-    this._expandedNodes = new Set(Array.isArray(def.expandedNodes) ? def.expandedNodes : ['']);
+    this._expandedNodes = new Set(
+      Array.isArray(def.expandedNodes) ? def.expandedNodes : CB_DEFAULTS.expandedNodes
+    );
     this._currentPath = '';
     this._selectedKeys.clear();
     this._lastAnchorKey = null;
@@ -1000,6 +755,8 @@ export class ContentBrowserPanel {
       clearTimeout(this._scaleDebounceTimer);
       this._scaleDebounceTimer = null;
     }
+    this._disposeMarquee?.();
+    this._disposeMarquee = null;
     for (const u of this._unsubs) u?.();
     this._unsubs = [];
     this._previewRenderer?.dispose?.();

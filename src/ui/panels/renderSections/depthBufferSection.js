@@ -1,9 +1,12 @@
 import defaultUiSettings from '@/config/uiSettings.json';
+import hudSettings from '@/config/hudSettings.json';
 
-export const title = 'Depth Buffer';
+const DB_CFG = hudSettings.renderSections.depthBuffer;
+
+export const title = DB_CFG.title;
 
 export function createSection({ eventBus, config = defaultUiSettings }) {
-  let reversedZ = Boolean(config?.renderPanel?.reversedZ ?? true);
+  let reversedZ = Boolean(config?.renderPanel?.reversedZ ?? defaultUiSettings.renderPanel.reversedZ);
 
   const el = document.createElement('div');
   el.className = 'hud-ed__group';
@@ -17,7 +20,7 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
   row.className = 'hud-ed__check-row';
 
   const nameEl = document.createElement('span');
-  nameEl.textContent = 'Reversed-Z Depth Buffer';
+  nameEl.textContent = DB_CFG.label;
 
   const checkbox = document.createElement('input');
   checkbox.type = 'checkbox';
@@ -35,12 +38,12 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
   row.append(nameEl, checkbox);
   el.appendChild(row);
 
-  eventBus?.on?.('render:reversedZChanged', ({ reversedZ: actual, supported } = {}) => {
+  const unsubReversedZ = eventBus?.on?.('render:reversedZChanged', ({ reversedZ: actual, supported } = {}) => {
     reversedZ = Boolean(actual);
     checkbox.checked = reversedZ;
     if (supported === false) {
       checkbox.disabled = true;
-      row.title = 'Not supported by this GPU/browser (Standard-Z fallback active)';
+      row.title = DB_CFG.unsupportedTitle;
     }
   });
 
@@ -59,6 +62,7 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
       }
     },
     dispose() {
+      unsubReversedZ?.();
       el.remove();
     },
   };

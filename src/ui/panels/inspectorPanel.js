@@ -1,91 +1,14 @@
 import defaultUiSettings from '@/config/uiSettings.json';
+import {
+  collectSectionFactories,
+  makeSectionCollapsible,
+} from '@/ui/panels/shared/sectionHost.js';
 
 const sectionModules = import.meta.glob('./inspectorSections/*.js', { eager: true });
 
-function getSortedSectionFactories(config) {
-  return Object.entries(sectionModules)
-    .map(([path, mod]) => {
-      const resolvedTitle =
-        typeof mod.getTitle === 'function'
-          ? mod.getTitle(config)
-          : typeof mod.title === 'string' && mod.title.trim()
-            ? mod.title.trim()
-            : path;
-      return {
-        path,
-        title: resolvedTitle,
-        order: Number.isFinite(mod.order) ? mod.order : 100,
-        supports: typeof mod.supports === 'function' ? mod.supports : null,
-        createSection: mod.createSection,
-      };
-    })
-    .filter((entry) => typeof entry.createSection === 'function')
-    .sort((a, b) => a.order - b.order || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
-}
-
-function makeSectionCollapsible(groupEl, { title, collapsed = false } = {}) {
-  const headerSlot =
-    groupEl.querySelector('.hud-settings__section-head') ??
-    groupEl.querySelector('.hud-ed__group-title');
-  const titleEl = groupEl.querySelector('.hud-ed__group-title');
-  if (!headerSlot || !titleEl) return null;
-
-  const bodyEl = document.createElement('div');
-  bodyEl.className = 'hud-ed__group-body';
-
-  const childrenToMove = [...groupEl.children].filter((child) => child !== headerSlot);
-  for (const child of childrenToMove) {
-    bodyEl.appendChild(child);
-  }
-  groupEl.appendChild(bodyEl);
-
-  const labelText = titleEl.textContent.trim() || title;
-  titleEl.textContent = '';
-  titleEl.classList.add('hud-ed__group-title--collapsible');
-  titleEl.setAttribute('role', 'button');
-  titleEl.tabIndex = 0;
-
-  const caretSpan = document.createElement('span');
-  caretSpan.className = 'hud-ed__group-caret';
-
-  const textSpan = document.createElement('span');
-  textSpan.textContent = labelText;
-
-  titleEl.append(caretSpan, textSpan);
-
-  let isCollapsed = Boolean(collapsed);
-
-  const sync = () => {
-    caretSpan.textContent = isCollapsed ? '▸' : '▾';
-    groupEl.classList.toggle('is-collapsed', isCollapsed);
-    titleEl.setAttribute('aria-expanded', String(!isCollapsed));
-  };
-
-  const toggle = () => {
-    isCollapsed = !isCollapsed;
-    sync();
-  };
-
-  titleEl.addEventListener('click', (e) => {
-    e.stopPropagation();
-    toggle();
-  });
-
-  titleEl.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      e.stopPropagation();
-      toggle();
-    }
-  });
-
-  sync();
-  return {
-    setCollapsed(next) {
-      isCollapsed = Boolean(next);
-      sync();
-    },
-  };
+function normalizeSelectionList(payload = {}) {
+  if (Array.isArray(payload.objects)) return payload.objects;
+  return payload.object ? [payload.object] : [];
 }
 
 export class InspectorPanel {
@@ -109,7 +32,7 @@ export class InspectorPanel {
 
     const collapsedMap = this.config?.inspectorPanel?.collapsedSections ?? {};
 
-    this._sections = getSortedSectionFactories(this.config).map(
+    this._sections = collectSectionFactories(sectionModules, this.config).map(
       ({ title, supports, createSection }) => {
         const instance = createSection({ eventBus: this.eventBus, config: this.config });
         let collapseCtrl = null;
@@ -134,20 +57,12 @@ export class InspectorPanel {
     }
 
     this._unsubs = [
-      this.eventBus?.on?.('selection:changed', ({ objects, object } = {}) => {
-        this._selectedObjects = Array.isArray(objects)
-          ? objects
-          : object
-            ? [object]
-            : [];
+      this.eventBus?.on?.('selection:changed', (payload) => {
+        this._selectedObjects = normalizeSelectionList(payload);
         this.render();
       }),
-      this.eventBus?.on?.('scene:selectionChanged', ({ objects, object } = {}) => {
-        const nextList = Array.isArray(objects)
-          ? objects
-          : object
-            ? [object]
-            : [];
+      this.eventBus?.on?.('scene:selectionChanged', (payload) => {
+        const nextList = normalizeSelectionList(payload);
         const same =
           nextList.length === this._selectedObjects.length &&
           nextList.every((o, i) => o === this._selectedObjects[i]);

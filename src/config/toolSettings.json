@@ -1,0 +1,82 @@
+{
+  "selection": {
+    "clickDragThresholdPx": 4,
+    "additiveModifierAction": "selection.additive",
+    "maskColor": "#ffffff"
+  },
+  "transform": {
+    "freeRotateSensitivity": 0.01,
+    "uniformScaleSensitivity": 0.008,
+    "axisScaleFactor": 1.25,
+    "minScaleFactor": 0.01,
+    "planeDegenerateEpsilonSq": 0.000001
+  },
+  "numericScrubber": {
+    "defaultStep": 0.1,
+    "defaultPrecision": 2,
+    "fineMultiplier": 0.1,
+    "coarseMultiplier": 10
+  },
+  "editorPanel": {
+    "tabs": {
+      "inspector": "Inspector",
+      "render": "Render"
+    },
+    "minContentReservePx": 120
+  },
+  "hierarchyPanel": {
+    "title": "Hierarchy",
+    "emptyText": "Empty scene",
+    "fallbackRootName": "RootScene",
+    "fallbackObjectName": "Object3D",
+    "baseIndentPx": 6,
+    "depthIndentPx": 14,
+    "caretExpanded": "▾",
+    "caretCollapsed": "▸",
+    "excludedNames": [
+      "ViewportGuides",
+      "InfiniteFloorGrid",
+      "InfiniteWorldAxes",
+      "WorldAxisX",
+      "WorldAxisY",
+      "WorldAxisZ"
+    ],
+    "displayNameOverrides": {
+      "LightingRig": "Lighting",
+      "WorldEntities": "World"
+    },
+    "autoExpandNames": [
+      "Lighting",
+      "LightingRig",
+      "World",
+      "WorldEntities"
+    ]
+  },
+  "transformSection": {
+    "order": 10,
+    "resetGlyph": "↺"
+  },
+  "lightSection": {
+    "title": "Light",
+    "order": 20,
+    "gapPx": 6,
+    "labels": {
+      "color": "Color",
+      "intensity": "Intensity",
+      "distance": "Range (m)",
+      "coneAngle": "Cone Angle (°)",
+      "penumbra": "Penumbra",
+      "width": "Width (m)",
+      "height": "Height (m)",
+      "castShadow": "Cast Shadows"
+    },
+    "fields": {
+      "intensity": { "step": 0.1, "precision": 2, "min": 0 },
+      "distance": { "step": 0.5, "precision": 2, "min": 0 },
+      "coneAngle": { "step": 0.5, "precision": 2, "min": 1, "max": 89 },
+      "penumbra": { "step": 0.02, "precision": 2, "min": 0, "max": 1 },
+      "width": { "step": 0.1, "precision": 2, "min": 0.05 },
+      "height": { "step": 0.1, "precision": 2, "min": 0.05 }
+    }
+  }
+}

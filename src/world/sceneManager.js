@@ -1,16 +1,14 @@
 import * as THREE from 'three';
-
-function stripSceneExtension(fileName) {
-  const base = String(fileName ?? '')
-    .split(/[\\/]/)
-    .pop()
-    .trim();
-  if (!base) return '';
-  return base.replace(/\.scene\.json$/i, '').replace(/\.json$/i, '');
-}
+import worldSettings from '@/config/worldSettings.json';
+import { stripSceneExtension } from '@/utils/sceneName.js';
+import { readThemeToken } from '@/utils/themeColors.js';
 
 export class SceneManager {
-  constructor({ eventBus, resourceTracker = null, defaultSceneName = 'Untitled' }) {
+  constructor({
+    eventBus,
+    resourceTracker = null,
+    defaultSceneName = worldSettings.defaultSceneName,
+  }) {
     if (!eventBus) throw new Error('SceneManager requires an EventBus instance.');
 
     this.eventBus = eventBus;
@@ -22,14 +20,14 @@ export class SceneManager {
 
     // Dedicated container for user/scene-serialized entities (excludes guides & lighting rig)
     this.worldGroup = new THREE.Group();
-    this.worldGroup.name = 'World';
+    this.worldGroup.name = worldSettings.worldGroupName;
     this.scene.add(this.worldGroup);
 
     this.entities = new Map();
     this.materialCache = new Map();
     this.selectedIds = new Set();
 
-    this._bindEvents();
+    this._unsubs = this._bindEvents();
     this.syncViewportBackdrop();
   }
 
@@ -43,43 +41,30 @@ export class SceneManager {
   }
 
   _bindEvents() {
-    this.eventBus.on('theme:applied', () => {
-      this.syncViewportBackdrop();
-    });
-
-    this.eventBus.on('input:action:down', ({ action } = {}) => {
-      if (action === 'tool.cancel' && this.selectedId !== null) {
-        this.clearSelection();
-      }
-    });
-
-    this.eventBus.on('scene:loaded', ({ fileName, logicalPath } = {}) => {
+    const syncName = ({ fileName, logicalPath } = {}) => {
       const target = fileName ?? logicalPath;
       if (target) this.setSceneNameFromFile(target);
-    });
+    };
 
-    this.eventBus.on('scene:saved', ({ fileName, logicalPath } = {}) => {
-      const target = fileName ?? logicalPath;
-      if (target) this.setSceneNameFromFile(target);
-    });
-
-    this.eventBus.on('input:action:down', ({ action } = {}) => {
-      if (action === 'tool.cancel' && this.selectedIds.size > 0) {
-        this.clearSelection();
-      } else if (action === 'scene.delete' && this.selectedIds.size > 0) {
-        this.deleteSelected();
-      }
-    });
+    return [
+      this.eventBus.on('theme:applied', () => this.syncViewportBackdrop()),
+      this.eventBus.on('scene:loaded', syncName),
+      this.eventBus.on('scene:saved', syncName),
+      this.eventBus.on('input:action:down', ({ action } = {}) => {
+        if (action === 'tool.cancel' && this.selectedIds.size > 0) {
+          this.clearSelection();
+        } else if (action === 'scene.delete' && this.selectedIds.size > 0) {
+          this.deleteSelected();
+        }
+      }),
+    ];
   }
 
   syncViewportBackdrop() {
-    const raw = getComputedStyle(document.documentElement)
-      .getPropertyValue('--bg-viewport')
-      .trim();
+    const raw = readThemeToken(worldSettings.viewportBackdropToken);
     if (!raw) return;
 
-    const color = new THREE.Color();
-    color.setStyle(raw);
+    const color = new THREE.Color().setStyle(raw);
     this.scene.background = color;
     this.eventBus.emit('scene:backdropChanged', { color: color.clone(), cssValue: raw });
   }
@@ -113,19 +98,18 @@ export class SceneManager {
   }
 
   duplicateEntity(sourceOrId) {
-    const sourceId = typeof sourceOrId === 'string'
-      ? sourceOrId
-      : sourceOrId?.userData?.entityId;
+    const sourceId =
+      typeof sourceOrId === 'string' ? sourceOrId : sourceOrId?.userData?.entityId;
     const entry = sourceId ? this.entities.get(sourceId) : null;
     const sourceObj = entry?.object ?? (typeof sourceOrId === 'object' ? sourceOrId : null);
     if (!sourceObj) return null;
 
     const baseName = (sourceObj.name || 'Entity').replace(/\s*\(\d+\)$/, '');
-    let copyIndex = 1;
-    let nextName = `${baseName} (${copyIndex})`;
     const existingNames = new Set(
       [...this.entities.values()].map((e) => e.object?.name).filter(Boolean)
     );
+    let copyIndex = 1;
+    let nextName = `${baseName} (${copyIndex})`;
     while (existingNames.has(nextName)) {
       copyIndex += 1;
       nextName = `${baseName} (${copyIndex})`;
@@ -172,7 +156,7 @@ export class SceneManager {
       this.batchPool?.removeProxy?.(id);
     }
 
-    if (entry.object?.target && entry.object.target.parent) {
+    if (entry.object?.target?.parent) {
       entry.object.target.parent.remove(entry.object.target);
     }
 
@@ -194,7 +178,7 @@ export class SceneManager {
   }
 
   get selectedEntity() {
-    return this.selectedId ? this.entities.get(this.selectedId) ?? null : null;
+    return this.selectedId ? (this.entities.get(this.selectedId) ?? null) : null;
   }
 
   get selectedId() {
@@ -233,8 +217,7 @@ export class SceneManager {
       this.clearSelection();
       return;
     }
-    const entry = this.entities.get(id);
-    if (!entry) return;
+    if (!this.entities.has(id)) return;
 
     if (!additive) {
       if (this.selectedIds.size === 1 && this.selectedIds.has(id)) return;
@@ -294,6 +277,8 @@ export class SceneManager {
   }
 
   dispose() {
+    for (const unsub of this._unsubs) unsub?.();
+    this._unsubs = [];
     this.clearEntities();
     for (const material of this.materialCache.values()) {
       material.dispose?.();

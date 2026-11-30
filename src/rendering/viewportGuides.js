@@ -1,15 +1,117 @@
 import * as THREE from 'three';
 import defaultUiSettings from '@/config/uiSettings.json';
+import guideSettings from '@/config/guideSettings.json';
+import { clamp } from '@/utils/math.js';
+import { readThemeColor, readThemeNumber, readThemeToken } from '@/utils/themeColors.js';
 
-function readThemeColor(styles, token, fallback) {
-  const raw = styles.getPropertyValue(token).trim();
-  return raw || fallback;
-}
+const GUIDE_CFG = guideSettings.viewportGuides;
+const TOKEN_CFG = GUIDE_CFG.tokens;
 
-function readThemeNumber(styles, token, fallback) {
-  const parsed = parseFloat(styles.getPropertyValue(token).trim());
-  return Number.isNaN(parsed) ? fallback : parsed;
-}
+const WORLD_POS_VERTEX_SHADER = /* glsl */ `
+  varying vec3 vWorldPos;
+  void main() {
+    vec4 worldPos = modelMatrix * vec4(position, 1.0);
+    vWorldPos = worldPos.xyz;
+    gl_Position = projectionMatrix * viewMatrix * worldPos;
+  }
+`;
+
+const GRID_LINE_GLSL = /* glsl */ `
+  float gridLineFactor(vec2 coord, float scale) {
+    vec2 p = coord * scale;
+    vec2 fw = max(fwidth(p), vec2(1e-5));
+    vec2 grid = abs(fract(p - 0.5) - 0.5) / fw;
+    float line = min(grid.x, grid.y);
+    return 1.0 - min(line, 1.0);
+  }
+`;
+
+const FLOOR_GRID_FRAGMENT_SHADER = /* glsl */ `
+  precision highp float;
+  varying vec3 vWorldPos;
+
+  uniform vec3 uCameraPos;
+  uniform vec3 uMinorColor;
+  uniform vec3 uMajorColor;
+  uniform float uOpacity;
+  uniform float uMinorScale;
+  uniform float uMajorScale;
+  uniform float uFadeStart;
+  uniform float uFadeEnd;
+  uniform float uPlaneMode;
+  uniform float uMinorWeight;
+  uniform float uMajorWeight;
+
+  ${GRID_LINE_GLSL}
+
+  void main() {
+    vec2 planeCoord = uPlaneMode < 0.5
+      ? vWorldPos.xz
+      : (uPlaneMode < 1.5 ? vWorldPos.xy : vWorldPos.yz);
+
+    float dist = length(vWorldPos - uCameraPos);
+    float distFade = 1.0 - smoothstep(uFadeStart, uFadeEnd, dist);
+    if (distFade <= 0.001) discard;
+
+    float minor = gridLineFactor(planeCoord, uMinorScale);
+    float major = gridLineFactor(planeCoord, uMajorScale);
+
+    vec3 col = mix(uMinorColor, uMajorColor, major);
+    float alpha = max(minor * uMinorWeight, major * uMajorWeight);
+
+    float finalAlpha = alpha * distFade * uOpacity;
+    if (finalAlpha <= 0.002) discard;
+
+    gl_FragColor = vec4(col, finalAlpha);
+  }
+`;
+
+const ORTHO_GRID_FRAGMENT_SHADER = /* glsl */ `
+  precision highp float;
+  varying vec3 vWorldPos;
+
+  uniform vec3 uMinorColor;
+  uniform vec3 uMajorColor;
+  uniform float uOpacity;
+  uniform float uMinorScale;
+  uniform float uMajorScale;
+  uniform float uPlaneMode;
+  uniform float uMinorWeight;
+  uniform float uMajorWeight;
+
+  ${GRID_LINE_GLSL}
+
+  void main() {
+    vec2 planeCoord = uPlaneMode < 1.5 ? vWorldPos.xy : vWorldPos.yz;
+    float minor = gridLineFactor(planeCoord, uMinorScale);
+    float major = gridLineFactor(planeCoord, uMajorScale);
+
+    vec3 col = mix(uMinorColor, uMajorColor, major);
+    float alpha = max(minor * uMinorWeight, major * uMajorWeight) * uOpacity;
+    if (alpha <= 0.002) discard;
+
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
+const AXIS_FRAGMENT_SHADER = /* glsl */ `
+  precision highp float;
+  varying vec3 vWorldPos;
+
+  uniform vec3 uColor;
+  uniform vec3 uCameraPos;
+  uniform float uOpacity;
+  uniform float uFadeStart;
+  uniform float uFadeEnd;
+
+  void main() {
+    float dist = distance(vWorldPos, uCameraPos);
+    float fade = 1.0 - smoothstep(uFadeStart, uFadeEnd, dist);
+    float alpha = fade * uOpacity;
+    if (alpha <= 0.002) discard;
+    gl_FragColor = vec4(uColor, alpha);
+  }
+`;
 
 export class ViewportGuides {
   constructor({ scene, camera = null, eventBus, config = {} }) {
@@ -28,47 +130,44 @@ export class ViewportGuides {
     };
 
     this.group = new THREE.Group();
-    this.group.name = 'ViewportGuides';
+    this.group.name = GUIDE_CFG.groupName;
     this._applyVisibility();
 
-    this._minorSpacing = config.minorSpacing ?? 1.0;
-    this._majorEvery = config.majorEvery ?? 10;
-    this._axisThickness = config.axisThickness ?? 0.025;
-    this._fadeStart = config.fadeStart ?? 80;
-    this._fadeEnd = config.fadeEnd ?? 350;
-    this._axisExtent = config.axisExtent ?? 2000;
+    this._minorSpacing = config.minorSpacing ?? GUIDE_CFG.minorSpacing;
+    this._majorEvery = config.majorEvery ?? GUIDE_CFG.majorEvery;
+    this._fadeStart = config.fadeStart ?? GUIDE_CFG.fadeStart;
+    this._fadeEnd = config.fadeEnd ?? GUIDE_CFG.fadeEnd;
+    this._axisExtent = config.axisExtent ?? GUIDE_CFG.axisExtent;
 
-    const styles = getComputedStyle(document.documentElement);
-    const initialMinor = config.minorColor ?? readThemeColor(styles, '--viewport-grid-minor', '#525252');
-    const initialMajor = config.majorColor ?? readThemeColor(styles, '--viewport-grid-major', '#7a7a7a');
-    const initialAxisX = config.axisXColor ?? readThemeColor(styles, '--viewport-axis-x', '#ff0000');
-    const initialAxisY = config.axisYColor ?? readThemeColor(styles, '--viewport-axis-y', '#00ff00');
-    const initialAxisZ = config.axisZColor ?? readThemeColor(styles, '--viewport-axis-z', '#0000ff');
-    const initialOpacity = THREE.MathUtils.clamp(
-      config.opacity ?? readThemeNumber(styles, '--viewport-grid-opacity', 0.8),
-      0,
-      1
-    );
+    const initialMinor = config.minorColor
+      ? new THREE.Color(config.minorColor)
+      : readThemeColor(TOKEN_CFG.minor);
+    const initialMajor = config.majorColor
+      ? new THREE.Color(config.majorColor)
+      : readThemeColor(TOKEN_CFG.major);
+    const initialAxisX = config.axisXColor ?? readThemeToken(TOKEN_CFG.axisX);
+    const initialAxisY = config.axisYColor ?? readThemeToken(TOKEN_CFG.axisY);
+    const initialAxisZ = config.axisZColor ?? readThemeToken(TOKEN_CFG.axisZ);
+    const rawOpacity = config.opacity ?? readThemeNumber(TOKEN_CFG.opacity) ?? GUIDE_CFG.defaultOpacity;
+    const initialOpacity = clamp(rawOpacity, 0, 1);
 
     this._gridUniforms = {
       uCameraPos: { value: new THREE.Vector3() },
-      uMinorColor: { value: new THREE.Color(initialMinor) },
-      uMajorColor: { value: new THREE.Color(initialMajor) },
-      uAxisXColor: { value: new THREE.Color(initialAxisX) },
-      uAxisYColor: { value: new THREE.Color(initialAxisY) },
-      uAxisZColor: { value: new THREE.Color(initialAxisZ) },
+      uMinorColor: { value: initialMinor },
+      uMajorColor: { value: initialMajor },
       uOpacity: { value: initialOpacity },
       uMinorScale: { value: 1 / this._minorSpacing },
       uMajorScale: { value: 1 / (this._minorSpacing * this._majorEvery) },
-      uAxisWidth: { value: this._axisThickness },
       uFadeStart: { value: this._fadeStart },
       uFadeEnd: { value: this._fadeEnd },
       uPlaneMode: { value: 0 },
+      uMinorWeight: { value: GUIDE_CFG.minorLineWeight },
+      uMajorWeight: { value: GUIDE_CFG.majorLineWeight },
     };
 
     this.gridMesh = this._createInfiniteGridPlane();
-    this.orthoGridXY = this._createOrthoAxisGridPlane('xy', 'OrthoGridXY');
-    this.orthoGridYZ = this._createOrthoAxisGridPlane('yz', 'OrthoGridYZ');
+    this.orthoGridXY = this._createOrthoAxisGridPlane('xy', GUIDE_CFG.orthoGridXYName);
+    this.orthoGridYZ = this._createOrthoAxisGridPlane('yz', GUIDE_CFG.orthoGridYZName);
     this.axesGroup = this._createInfiniteAxes({
       x: initialAxisX,
       y: initialAxisY,
@@ -87,18 +186,12 @@ export class ViewportGuides {
       }),
       this.eventBus.on('theme:applied', () => this.syncThemeTokens()),
       this.eventBus.on('viewport:guidesChanged', (patch = {}) => {
-        this._guideFlags = {
-          ...this._guideFlags,
-          ...patch,
-        };
+        this._guideFlags = { ...this._guideFlags, ...patch };
         this._applyGuideFlags();
       }),
       this.eventBus.on('config:loaded', ({ fileName, data } = {}) => {
         if (fileName === 'uiSettings.json' && data?.viewportGuides) {
-          this._guideFlags = {
-            ...this._guideFlags,
-            ...data.viewportGuides,
-          };
+          this._guideFlags = { ...this._guideFlags, ...data.viewportGuides };
           this._applyGuideFlags();
         }
       }),
@@ -108,34 +201,41 @@ export class ViewportGuides {
           this._applyVisibility();
         }
       }),
-      this.eventBus.on('settings:guidesChanged', (patch = {}) => {
-        if (typeof patch.minorSpacing === 'number' && patch.minorSpacing > 0) {
-          this._minorSpacing = patch.minorSpacing;
-          this._gridUniforms.uMinorScale.value = 1 / this._minorSpacing;
-          this._gridUniforms.uMajorScale.value = 1 / (this._minorSpacing * this._majorEvery);
-        }
-        if (typeof patch.majorEvery === 'number' && patch.majorEvery > 0) {
-          this._majorEvery = patch.majorEvery;
-          this._gridUniforms.uMajorScale.value = 1 / (this._minorSpacing * this._majorEvery);
-        }
-        if (typeof patch.fadeStart === 'number') {
-          this._fadeStart = patch.fadeStart;
-          this._gridUniforms.uFadeStart.value = patch.fadeStart;
-          for (const mat of Object.values(this._axisMaterials)) {
-            mat.uniforms.uFadeStart.value = patch.fadeStart;
-          }
-        }
-        if (typeof patch.fadeEnd === 'number') {
-          this._fadeEnd = patch.fadeEnd;
-          this._gridUniforms.uFadeEnd.value = patch.fadeEnd;
-          for (const mat of Object.values(this._axisMaterials)) {
-            mat.uniforms.uFadeEnd.value = patch.fadeEnd;
-          }
-        }
-      }),
+      this.eventBus.on('settings:guidesChanged', (patch = {}) => this._applyGuideSettings(patch)),
     ];
 
     this.syncThemeTokens();
+  }
+
+  _applyGuideSettings(patch) {
+    if (typeof patch.minorSpacing === 'number' && patch.minorSpacing > 0) {
+      this._minorSpacing = patch.minorSpacing;
+      this._gridUniforms.uMinorScale.value = 1 / this._minorSpacing;
+      this._gridUniforms.uMajorScale.value = 1 / (this._minorSpacing * this._majorEvery);
+    }
+    if (typeof patch.majorEvery === 'number' && patch.majorEvery > 0) {
+      this._majorEvery = patch.majorEvery;
+      this._gridUniforms.uMajorScale.value = 1 / (this._minorSpacing * this._majorEvery);
+    }
+    if (typeof patch.fadeStart === 'number') {
+      this._fadeStart = patch.fadeStart;
+      this._gridUniforms.uFadeStart.value = patch.fadeStart;
+      for (const mat of Object.values(this._axisMaterials)) {
+        mat.uniforms.uFadeStart.value = patch.fadeStart;
+      }
+    }
+    if (typeof patch.fadeEnd === 'number') {
+      this._fadeEnd = patch.fadeEnd;
+      this._gridUniforms.uFadeEnd.value = patch.fadeEnd;
+      for (const mat of Object.values(this._axisMaterials)) {
+        mat.uniforms.uFadeEnd.value = patch.fadeEnd;
+      }
+    }
+  }
+
+  resetToDefault() {
+    this._guideFlags = { ...defaultUiSettings.viewportGuides };
+    this._applyGuideFlags();
   }
 
   _applyVisibility() {
@@ -151,7 +251,10 @@ export class ViewportGuides {
   }
 
   _createInfiniteGridPlane() {
-    const planeSize = Math.max(2000, this._fadeEnd * 6);
+    const planeSize = Math.max(
+      GUIDE_CFG.floorPlaneMinSize,
+      this._fadeEnd * GUIDE_CFG.floorPlaneFadeMultiplier
+    );
     const geometry = new THREE.PlaneGeometry(planeSize, planeSize, 1, 1);
 
     const material = new THREE.ShaderMaterial({
@@ -160,69 +263,23 @@ export class ViewportGuides {
       depthWrite: false,
       depthTest: true,
       side: THREE.DoubleSide,
-      vertexShader: /* glsl */ `
-        varying vec3 vWorldPos;
-        void main() {
-          vec4 worldPos = modelMatrix * vec4(position, 1.0);
-          vWorldPos = worldPos.xyz;
-          gl_Position = projectionMatrix * viewMatrix * worldPos;
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        precision highp float;
-        varying vec3 vWorldPos;
-
-        uniform vec3 uCameraPos;
-        uniform vec3 uMinorColor;
-        uniform vec3 uMajorColor;
-        uniform float uOpacity;
-        uniform float uMinorScale;
-        uniform float uMajorScale;
-        uniform float uFadeStart;
-        uniform float uFadeEnd;
-        uniform float uPlaneMode;
-
-        float gridLineFactor(vec2 coord, float scale) {
-          vec2 p = coord * scale;
-          vec2 fw = max(fwidth(p), vec2(1e-5));
-          vec2 grid = abs(fract(p - 0.5) - 0.5) / fw;
-          float line = min(grid.x, grid.y);
-          return 1.0 - min(line, 1.0);
-        }
-
-        void main() {
-          vec2 planeCoord = uPlaneMode < 0.5
-            ? vWorldPos.xz
-            : (uPlaneMode < 1.5 ? vWorldPos.xy : vWorldPos.yz);
-
-          float dist = length(vWorldPos - uCameraPos);
-          float distFade = 1.0 - smoothstep(uFadeStart, uFadeEnd, dist);
-          if (distFade <= 0.001) discard;
-
-          float minor = gridLineFactor(planeCoord, uMinorScale);
-          float major = gridLineFactor(planeCoord, uMajorScale);
-
-          vec3 col = mix(uMinorColor, uMajorColor, major);
-          float alpha = max(minor * 0.45, major * 0.85);
-
-          float finalAlpha = alpha * distFade * uOpacity;
-          if (finalAlpha <= 0.002) discard;
-
-          gl_FragColor = vec4(col, finalAlpha);
-        }
-      `,
+      vertexShader: WORLD_POS_VERTEX_SHADER,
+      fragmentShader: FLOOR_GRID_FRAGMENT_SHADER,
     });
 
     const mesh = new THREE.Mesh(geometry, material);
     mesh.rotation.set(-Math.PI * 0.5, 0, 0);
-    mesh.name = 'InfiniteFloorGrid';
+    mesh.name = GUIDE_CFG.floorGridName;
     mesh.renderOrder = -1;
     mesh.frustumCulled = false;
     return mesh;
   }
 
   _createOrthoAxisGridPlane(plane, name) {
-    const planeSize = Math.max(4000, this._fadeEnd * 10);
+    const planeSize = Math.max(
+      GUIDE_CFG.orthoPlaneMinSize,
+      this._fadeEnd * GUIDE_CFG.orthoPlaneFadeMultiplier
+    );
     const geometry = new THREE.PlaneGeometry(planeSize, planeSize, 1, 1);
 
     const material = new THREE.ShaderMaterial({
@@ -233,50 +290,15 @@ export class ViewportGuides {
         uMinorScale: this._gridUniforms.uMinorScale,
         uMajorScale: this._gridUniforms.uMajorScale,
         uPlaneMode: { value: plane === 'xy' ? 1 : 2 },
+        uMinorWeight: this._gridUniforms.uMinorWeight,
+        uMajorWeight: this._gridUniforms.uMajorWeight,
       },
       transparent: true,
       depthWrite: false,
       depthTest: false,
       side: THREE.DoubleSide,
-      vertexShader: /* glsl */ `
-        varying vec3 vWorldPos;
-        void main() {
-          vec4 worldPos = modelMatrix * vec4(position, 1.0);
-          vWorldPos = worldPos.xyz;
-          gl_Position = projectionMatrix * viewMatrix * worldPos;
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        precision highp float;
-        varying vec3 vWorldPos;
-
-        uniform vec3 uMinorColor;
-        uniform vec3 uMajorColor;
-        uniform float uOpacity;
-        uniform float uMinorScale;
-        uniform float uMajorScale;
-        uniform float uPlaneMode;
-
-        float gridLineFactor(vec2 coord, float scale) {
-          vec2 p = coord * scale;
-          vec2 fw = max(fwidth(p), vec2(1e-5));
-          vec2 grid = abs(fract(p - 0.5) - 0.5) / fw;
-          float line = min(grid.x, grid.y);
-          return 1.0 - min(line, 1.0);
-        }
-
-        void main() {
-          vec2 planeCoord = uPlaneMode < 1.5 ? vWorldPos.xy : vWorldPos.yz;
-          float minor = gridLineFactor(planeCoord, uMinorScale);
-          float major = gridLineFactor(planeCoord, uMajorScale);
-
-          vec3 col = mix(uMinorColor, uMajorColor, major);
-          float alpha = max(minor * 0.45, major * 0.85) * uOpacity;
-          if (alpha <= 0.002) discard;
-
-          gl_FragColor = vec4(col, alpha);
-        }
-      `,
+      vertexShader: WORLD_POS_VERTEX_SHADER,
+      fragmentShader: ORTHO_GRID_FRAGMENT_SHADER,
     });
 
     const mesh = new THREE.Mesh(geometry, material);
@@ -292,7 +314,7 @@ export class ViewportGuides {
 
   _createAxisLine(points, colorValue, opacity, name) {
     const curve = new THREE.LineCurve3(points[0], points[1]);
-    const sampled = curve.getPoints(128);
+    const sampled = curve.getPoints(GUIDE_CFG.axisSampleSegments);
     const geo = new THREE.BufferGeometry().setFromPoints(sampled);
 
     const mat = new THREE.ShaderMaterial({
@@ -305,32 +327,8 @@ export class ViewportGuides {
       },
       transparent: true,
       depthWrite: false,
-      vertexShader: /* glsl */ `
-        varying vec3 vWorldPos;
-        void main() {
-          vec4 worldPos = modelMatrix * vec4(position, 1.0);
-          vWorldPos = worldPos.xyz;
-          gl_Position = projectionMatrix * viewMatrix * worldPos;
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        precision highp float;
-        varying vec3 vWorldPos;
-
-        uniform vec3 uColor;
-        uniform vec3 uCameraPos;
-        uniform float uOpacity;
-        uniform float uFadeStart;
-        uniform float uFadeEnd;
-
-        void main() {
-          float dist = distance(vWorldPos, uCameraPos);
-          float fade = 1.0 - smoothstep(uFadeStart, uFadeEnd, dist);
-          float alpha = fade * uOpacity;
-          if (alpha <= 0.002) discard;
-          gl_FragColor = vec4(uColor, alpha);
-        }
-      `,
+      vertexShader: WORLD_POS_VERTEX_SHADER,
+      fragmentShader: AXIS_FRAGMENT_SHADER,
     });
 
     const line = new THREE.Line(geo, mat);
@@ -341,26 +339,26 @@ export class ViewportGuides {
 
   _createInfiniteAxes({ x, y, z, opacity }) {
     const group = new THREE.Group();
-    group.name = 'InfiniteWorldAxes';
+    group.name = GUIDE_CFG.axesGroupName;
     const ext = this._axisExtent;
 
     const xAxis = this._createAxisLine(
       [new THREE.Vector3(-ext, 0, 0), new THREE.Vector3(ext, 0, 0)],
       x,
       opacity,
-      'WorldAxisX'
+      GUIDE_CFG.axisXName
     );
     const yAxis = this._createAxisLine(
       [new THREE.Vector3(0, -ext, 0), new THREE.Vector3(0, ext, 0)],
       y,
       opacity,
-      'WorldAxisY'
+      GUIDE_CFG.axisYName
     );
     const zAxis = this._createAxisLine(
       [new THREE.Vector3(0, 0, -ext), new THREE.Vector3(0, 0, ext)],
       z,
       opacity,
-      'WorldAxisZ'
+      GUIDE_CFG.axisZName
     );
 
     this.axisXLine = xAxis.line;
@@ -375,35 +373,25 @@ export class ViewportGuides {
   }
 
   syncThemeTokens() {
-    const styles = getComputedStyle(document.documentElement);
-    const minor = styles.getPropertyValue('--viewport-grid-minor').trim();
-    const major = styles.getPropertyValue('--viewport-grid-major').trim();
-    const opacity = readThemeNumber(styles, '--viewport-grid-opacity', NaN);
-    const axX = styles.getPropertyValue('--viewport-axis-x').trim();
-    const axY = styles.getPropertyValue('--viewport-axis-y').trim();
-    const axZ = styles.getPropertyValue('--viewport-axis-z').trim();
+    const minor = readThemeToken(TOKEN_CFG.minor);
+    const major = readThemeToken(TOKEN_CFG.major);
+    const opacity = readThemeNumber(TOKEN_CFG.opacity);
+    const axX = readThemeToken(TOKEN_CFG.axisX);
+    const axY = readThemeToken(TOKEN_CFG.axisY);
+    const axZ = readThemeToken(TOKEN_CFG.axisZ);
 
     if (minor) this._gridUniforms.uMinorColor.value.setStyle(minor);
     if (major) this._gridUniforms.uMajorColor.value.setStyle(major);
-    if (!Number.isNaN(opacity)) {
-      const clamped = THREE.MathUtils.clamp(opacity, 0, 1);
+    if (opacity !== null) {
+      const clamped = clamp(opacity, 0, 1);
       this._gridUniforms.uOpacity.value = clamped;
-      this._axisMaterials.x.uniforms.uOpacity.value = clamped;
-      this._axisMaterials.y.uniforms.uOpacity.value = clamped;
-      this._axisMaterials.z.uniforms.uOpacity.value = clamped;
+      for (const mat of Object.values(this._axisMaterials)) {
+        mat.uniforms.uOpacity.value = clamped;
+      }
     }
-    if (axX) {
-      this._gridUniforms.uAxisXColor.value.setStyle(axX);
-      this._axisMaterials.x.uniforms.uColor.value.setStyle(axX);
-    }
-    if (axY) {
-      this._gridUniforms.uAxisYColor.value.setStyle(axY);
-      this._axisMaterials.y.uniforms.uColor.value.setStyle(axY);
-    }
-    if (axZ) {
-      this._gridUniforms.uAxisZColor.value.setStyle(axZ);
-      this._axisMaterials.z.uniforms.uColor.value.setStyle(axZ);
-    }
+    if (axX) this._axisMaterials.x.uniforms.uColor.value.setStyle(axX);
+    if (axY) this._axisMaterials.y.uniforms.uColor.value.setStyle(axY);
+    if (axZ) this._axisMaterials.z.uniforms.uColor.value.setStyle(axZ);
   }
 
   _syncGridOrientation(camera) {
@@ -411,7 +399,7 @@ export class ViewportGuides {
 
     const gridEnabled = Boolean(this._guideFlags.grid);
     const isOrtho = Boolean(camera.isOrthographicCamera);
-    const tol = Number(this._guideFlags.orthoAxisTolerance ?? 0.999);
+    const tol = Number(this._guideFlags.orthoAxisTolerance ?? defaultUiSettings.viewportGuides.orthoAxisTolerance);
     const forward = this._tmpForward ?? (this._tmpForward = new THREE.Vector3());
     camera.getWorldDirection(forward);
 
@@ -432,8 +420,12 @@ export class ViewportGuides {
     if (this.orthoGridYZ) this.orthoGridYZ.visible = gridEnabled && mode === 'yz';
 
     const isTopBottomOrtho = isOrtho && mode === 'xz';
-    this._gridUniforms.uFadeStart.value = isTopBottomOrtho ? 1e6 : this._fadeStart;
-    this._gridUniforms.uFadeEnd.value = isTopBottomOrtho ? 2e6 : this._fadeEnd;
+    this._gridUniforms.uFadeStart.value = isTopBottomOrtho
+      ? GUIDE_CFG.orthoInfiniteFadeStart
+      : this._fadeStart;
+    this._gridUniforms.uFadeEnd.value = isTopBottomOrtho
+      ? GUIDE_CFG.orthoInfiniteFadeEnd
+      : this._fadeEnd;
   }
 
   update(_dt, ctx) {
