@@ -6,6 +6,37 @@ import { BaseController } from './baseController.js';
 const WALK_DEFAULTS = cameraSettings.walk;
 const BOB_DEFAULTS = WALK_DEFAULTS.bob ?? {};
 
+/** Piecewise-linear lookup of `{ speedRatio, stepsPerSecond, amplitude }` gait keyframes (clamped at both ends). */
+function sampleGait(gaits, ratio, out) {
+  const list = Array.isArray(gaits) ? gaits : [];
+  if (list.length === 0) {
+    out.stepsPerSecond = 0;
+    out.amplitude = 0;
+    return out;
+  }
+  if (ratio <= list[0].speedRatio) {
+    out.stepsPerSecond = list[0].stepsPerSecond;
+    out.amplitude = list[0].amplitude;
+    return out;
+  }
+  for (let i = 1; i < list.length; i += 1) {
+    const hi = list[i];
+    if (ratio <= hi.speedRatio) {
+      const lo = list[i - 1];
+      const t = (ratio - lo.speedRatio) / Math.max(1e-6, hi.speedRatio - lo.speedRatio);
+      out.stepsPerSecond = lo.stepsPerSecond + (hi.stepsPerSecond - lo.stepsPerSecond) * t;
+      out.amplitude = lo.amplitude + (hi.amplitude - lo.amplitude) * t;
+      return out;
+    }
+  }
+  const last = list[list.length - 1];
+  out.stepsPerSecond = last.stepsPerSecond;
+  out.amplitude = last.amplitude;
+  return out;
+}
+
+const _gait = { stepsPerSecond: 0, amplitude: 0 };
+
 const DEFAULT_ACTIONS = {
   moveForward: 'camera.moveForward',
   moveBackward: 'camera.moveBackward',
@@ -55,6 +86,11 @@ export class WalkController extends BaseController {
     this._hasPrevPos = false;
     this._wasGrounded = false;
     this._airVel = 0;
+    this._stepHz = 0;
+    this._prevHorizVel = new THREE.Vector3();
+    this._accelSmooth = new THREE.Vector3();
+    this._leanPitch = 0;
+    this._inertiaRoll = 0;
 
     this._syncAngles();
     this._bindPointerLookEvents({
@@ -94,6 +130,11 @@ export class WalkController extends BaseController {
     this._hasPrevPos = false;
     this._wasGrounded = false;
     this._airVel = 0;
+    this._stepHz = 0;
+    this._prevHorizVel.set(0, 0, 0);
+    this._accelSmooth.set(0, 0, 0);
+    this._leanPitch = 0;
+    this._inertiaRoll = 0;
   }
 
   activate() {
@@ -156,8 +197,14 @@ export class WalkController extends BaseController {
     const speed = this.config.moveSpeed * this._getMoveSpeedMultiplier(true);
     const hasInput = move.lengthSq() > 0;
     const air = this._grounded ? 1 : Number(this.config.airControl ?? 0.35);
-    const rate = (hasInput ? Number(this.config.acceleration ?? 14) : Number(this.config.deceleration ?? 18)) * air;
     const target = move.multiplyScalar(speed);
+    // Reversing against current momentum brakes harder, so a turn-back reads as a firm stop instead of a slide.
+    const opposing = hasInput && this._horizVel.dot(target) < 0;
+    const turnBoost = opposing ? Number(this.config.turnAroundBoost ?? 1.6) : 1;
+    const rate =
+      (hasInput ? Number(this.config.acceleration ?? 14) : Number(this.config.deceleration ?? 18)) *
+      turnBoost *
+      air;
     const diff = target.clone().sub(this._horizVel);
     const maxStep = rate * Math.min(dt, 0.05);
     if (diff.length() > maxStep) diff.setLength(maxStep);
@@ -201,19 +248,19 @@ export class WalkController extends BaseController {
     this._updateBob(dt, move);
   }
 
-  /** Realistic head bob: stride-synced vertical bounce + sway, strafe lean, landing/takeoff spring. */
+  /** Gait-driven head bob: cadence/amplitude follow walk -> run -> sprint keyframes, plus inertia lean and landing reaction. */
   _updateBob(dt, move) {
     const bob = this._bob();
     const clampedDt = Math.min(dt, 0.05);
 
-    // Landing impact: remember downward speed while airborne, kick the eye down on touchdown.
+    // Landing impact: remember downward speed while airborne, kick the eye down and shed forward speed on touchdown.
     if (!this._grounded) this._airVel = Math.min(this._airVel, this._verticalVel);
     if (this._grounded && !this._wasGrounded && this._airVel < -1) {
-      const impulse = Math.min(
-        Math.abs(this._airVel) * Number(bob.landImpulseScale ?? 0.45),
-        Number(bob.maxLandImpulse ?? 2.6)
-      );
+      const maxImpulse = Number(bob.maxLandImpulse ?? 2.6);
+      const impulse = Math.min(Math.abs(this._airVel) * Number(bob.landImpulseScale ?? 0.45), maxImpulse);
       this._kickVel -= impulse;
+      const loss = clamp(impulse / Math.max(1e-6, maxImpulse), 0, 1) * Number(bob.landSpeedLoss ?? 0);
+      this._horizVel.multiplyScalar(1 - loss);
     }
     if (this._grounded) this._airVel = 0;
     this._wasGrounded = this._grounded;
@@ -236,17 +283,19 @@ export class WalkController extends BaseController {
     this._prevPos.copy(this.camera.position);
     this._hasPrevPos = true;
 
+    // Gait lookup: cadence (steps/s) and amplitude come from speed-ratio keyframes, not raw distance,
+    // so walking is not slowed-down jogging and sprinting is not a fast-forwarded run.
     const base = Math.max(0.01, this.config.moveSpeed);
-    const walking = this._grounded && bob.enabled !== false ? clamp(speed / base, 0, 2.2) : 0;
+    const ratio = this._grounded && bob.enabled !== false ? speed / base : 0;
+    sampleGait(bob.gaits, ratio, _gait);
     const blend = 1 - Math.exp(-Number(bob.blendSpeed ?? 7) * clampedDt);
-    this._bobAmount += (Math.min(walking, 1) - this._bobAmount) * blend;
+    const cadenceBlend = 1 - Math.exp(-Number(bob.cadenceSmoothing ?? 9) * clampedDt);
+    this._bobAmount += (_gait.amplitude - this._bobAmount) * blend;
+    this._stepHz += (_gait.stepsPerSecond - this._stepHz) * cadenceBlend;
 
-    // One full left-right stride per `strideLength` metres; vertical bounce runs at 2x (each footfall).
-    const strideLen = Math.max(0.2, Number(bob.strideLength ?? 1.5));
-    if (this._grounded) this._bobPhase += (speed / strideLen) * Math.PI * 2 * clampedDt;
-    const sprintScale =
-      walking > 1.05 ? 1 + (Number(bob.sprintAmplitudeScale ?? 1.25) - 1) * clamp(walking - 1, 0, 1) : 1;
-    const amp = this._bobAmount * sprintScale;
+    // One full left-right stride = 2 footfalls; vertical bounce runs at 2x phase (each footfall).
+    if (this._grounded) this._bobPhase += this._stepHz * Math.PI * clampedDt;
+    const amp = this._bobAmount;
 
     const vert = -(0.5 - 0.5 * Math.cos(this._bobPhase * 2)) * Number(bob.verticalAmplitude ?? 0.032) * amp;
     const sway = Math.sin(this._bobPhase) * Number(bob.lateralAmplitude ?? 0.022) * amp;
@@ -256,7 +305,7 @@ export class WalkController extends BaseController {
 
     // Idle breathing keeps the camera subtly alive while standing still.
     this._idleTime += clampedDt;
-    const idleWeight = 1 - this._bobAmount;
+    const idleWeight = 1 - clamp(this._bobAmount, 0, 1);
     const breath =
       Math.sin(this._idleTime * Math.PI * 2 * Number(bob.idleBreathHz ?? 0.22)) *
       Number(bob.idleBreathAmplitude ?? 0.0035) *
@@ -265,9 +314,43 @@ export class WalkController extends BaseController {
     // Strafe lean: roll slightly into sideways movement, eased in/out.
     const rightX = Math.cos(this._yaw);
     const rightZ = -Math.sin(this._yaw);
+    const fwdX = -Math.sin(this._yaw);
+    const fwdZ = -Math.cos(this._yaw);
     const strafe = this._grounded ? clamp(move.x * rightX + move.z * rightZ, -1, 1) : 0;
     const leanTarget = -strafe * THREE.MathUtils.degToRad(Number(bob.strafeLeanDeg ?? 0.8)) * (bob.enabled === false ? 0 : 1);
     this._leanRoll += (leanTarget - this._leanRoll) * (1 - Math.exp(-Number(bob.leanSpeed ?? 6) * clampedDt));
+
+    // Inertia: body acceleration pushes the head the opposite way (pitch back when braking / turning around,
+    // pitch forward when pushing off, roll into lateral acceleration).
+    let lagX = 0;
+    let lagZ = 0;
+    if (clampedDt > 0 && bob.enabled !== false) {
+      const ax = (this._horizVel.x - this._prevHorizVel.x) / clampedDt;
+      const az = (this._horizVel.z - this._prevHorizVel.z) / clampedDt;
+      const accelBlend = 1 - Math.exp(-Number(bob.inertiaResponse ?? 12) * clampedDt);
+      this._accelSmooth.x += (ax - this._accelSmooth.x) * accelBlend;
+      this._accelSmooth.z += (az - this._accelSmooth.z) * accelBlend;
+
+      const groundedWeight = this._grounded ? 1 : Number(bob.airInertiaScale ?? 0.3);
+      const accelFwd = this._accelSmooth.x * fwdX + this._accelSmooth.z * fwdZ;
+      const accelRight = this._accelSmooth.x * rightX + this._accelSmooth.z * rightZ;
+      const maxLean = THREE.MathUtils.degToRad(Number(bob.maxInertiaLeanDeg ?? 1.6));
+      const pitchTarget =
+        clamp(-accelFwd * THREE.MathUtils.degToRad(Number(bob.inertiaPitchDegPerAccel ?? 0.05)), -maxLean, maxLean) *
+        groundedWeight;
+      const rollTarget =
+        clamp(-accelRight * THREE.MathUtils.degToRad(Number(bob.inertiaRollDegPerAccel ?? 0.04)), -maxLean, maxLean) *
+        groundedWeight;
+      const inertiaBlend = 1 - Math.exp(-Number(bob.inertiaLeanSpeed ?? 10) * clampedDt);
+      this._leanPitch += (pitchTarget - this._leanPitch) * inertiaBlend;
+      this._inertiaRoll += (rollTarget - this._inertiaRoll) * inertiaBlend;
+
+      const lag = Number(bob.inertiaHeadLagMeters ?? 0.002) * groundedWeight;
+      const maxLag = Number(bob.maxHeadLag ?? 0.05);
+      lagX = clamp(-this._accelSmooth.x * lag, -maxLag, maxLag);
+      lagZ = clamp(-this._accelSmooth.z * lag, -maxLag, maxLag);
+    }
+    this._prevHorizVel.copy(this._horizVel);
 
     if (bob.enabled === false) {
       this._euler.set(this._pitch, this._yaw, this._roll, 'YXZ');
@@ -276,14 +359,14 @@ export class WalkController extends BaseController {
     }
 
     const rightVec = new THREE.Vector3(rightX, 0, rightZ);
-    this._bobOffset.set(0, vert + this._kickY + breath, 0).addScaledVector(rightVec, sway);
+    this._bobOffset.set(lagX, vert + this._kickY + breath, lagZ).addScaledVector(rightVec, sway);
     this.camera.position.add(this._bobOffset);
 
     const pitchKick = this._kickY * Number(bob.landPitchPerMeter ?? 0.35);
     this._euler.set(
-      clamp(this._pitch + pitchBob + pitchKick, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01),
+      clamp(this._pitch + pitchBob + pitchKick + this._leanPitch, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01),
       this._yaw,
-      this._roll + rollBob + this._leanRoll,
+      this._roll + rollBob + this._leanRoll + this._inertiaRoll,
       'YXZ'
     );
     this.camera.quaternion.setFromEuler(this._euler);

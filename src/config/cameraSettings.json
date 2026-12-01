@@ -110,24 +110,54 @@
     "radius": 0.4,
     "bob": {
       "enabled": true,
-      "strideLength": 2.6,
-      "verticalAmplitude": 0.009,
-      "lateralAmplitude": 0.005,
-      "rollAmplitudeDeg": 0.07,
-      "pitchAmplitudeDeg": 0.03,
-      "sprintAmplitudeScale": 1.1,
+      "verticalAmplitude": 0.016,
+      "lateralAmplitude": 0.009,
+      "rollAmplitudeDeg": 0.16,
+      "pitchAmplitudeDeg": 0.07,
       "blendSpeed": 7,
       "idleBreathAmplitude": 0.0035,
       "idleBreathHz": 0.22,
-      "strafeLeanDeg": 0.4,
+      "strafeLeanDeg": 0.6,
       "leanSpeed": 6,
-      "jumpTakeoffImpulse": -1.8,
-      "landImpulseScale": 0.18,
-      "maxLandImpulse": 1.0,
-      "landPitchPerMeter": 0.15,
+      "jumpTakeoffImpulse": -2.2,
+      "landImpulseScale": 0.3,
+      "maxLandImpulse": 1.6,
+      "landPitchPerMeter": 0.4,
       "springFrequency": 13,
       "springDamping": 0.55,
-      "maxOffset": 0.1
+      "maxOffset": 0.14,
+      "gaits": [
+        {
+          "speedRatio": 0,
+          "stepsPerSecond": 0,
+          "amplitude": 0
+        },
+        {
+          "speedRatio": 0.4,
+          "stepsPerSecond": 1.9,
+          "amplitude": 0.8
+        },
+        {
+          "speedRatio": 1.0,
+          "stepsPerSecond": 2.7,
+          "amplitude": 1.0
+        },
+        {
+          "speedRatio": 1.8,
+          "stepsPerSecond": 3.4,
+          "amplitude": 1.5
+        }
+      ],
+      "cadenceSmoothing": 9,
+      "inertiaResponse": 12,
+      "inertiaLeanSpeed": 10,
+      "inertiaPitchDegPerAccel": 0.05,
+      "inertiaRollDegPerAccel": 0.04,
+      "maxInertiaLeanDeg": 1.6,
+      "inertiaHeadLagMeters": 0.0018,
+      "maxHeadLag": 0.05,
+      "airInertiaScale": 0.3,
+      "landSpeedLoss": 0.35
     },
     "lookSpeed": 0.0022,
     "defaultFov": 60,
@@ -138,9 +168,10 @@
     "minPitchDeg": -89,
     "maxPitchDeg": 89,
     "rollRecoverySpeed": 10,
-    "acceleration": 14,
-    "deceleration": 18,
+    "acceleration": 18,
+    "deceleration": 24,
     "airControl": 0.35,
-    "jumpCooldown": 0.5
+    "jumpCooldown": 0.5,
+    "turnAroundBoost": 1.7
   }
 }

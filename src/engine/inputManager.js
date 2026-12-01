@@ -526,16 +526,17 @@ export class InputManager {
 
     window.addEventListener('wheel', (e) => {
       // Always block native browser pinch/Ctrl+Wheel zoom even when hovering UI inputs/selects
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        return;
-      }
+      const isPinchGesture = e.ctrlKey || e.metaKey;
+      if (isPinchGesture) e.preventDefault();
 
       if (this._suspended || this._isInteractiveUI(e.target)) return;
       e.preventDefault();
-      this._syncModifiersFromEvent(e);
-      this.delta.wheelX += e.deltaX;
-      this.delta.wheelY += e.deltaY;
+      // Touchpad pinch reports a synthetic ctrlKey; never mirror it into held-key state.
+      if (!isPinchGesture) {
+        this._syncModifiersFromEvent(e);
+        this.delta.wheelX += e.deltaX;
+        this.delta.wheelY += e.deltaY;
+      }
       this.eventBus?.emit('input:wheel', {
         deltaX: e.deltaX,
         deltaY: e.deltaY,

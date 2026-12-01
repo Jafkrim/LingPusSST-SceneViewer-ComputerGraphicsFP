@@ -1,9 +1,9 @@
 import presetSettings from '@/config/presetSettings.json';
-import { createPresetLight } from './presetLight.js';
+import { createPresetLight, syncLightTransform } from './presetLight.js';
 import { createPresetShape } from './presetShape.js';
 import { makeUniqueSceneName } from '@/utils/sceneName.js';
 
-/** Spawns preset lights and 1m geometric primitives from toolbar menu triggers. */
+/** Spawns preset lights and 1m geometric primitives from toolbar menu clicks at `presetSettings.clickSpawnPosition` (same origin as model assets). */
 export class PresetSpawner {
   constructor({ eventBus, sceneManager, lightingRig = null }) {
     if (!eventBus || !sceneManager) {
@@ -25,9 +25,8 @@ export class PresetSpawner {
     const baseName = String(label).replace(/\s+/g, '');
     const name = makeUniqueSceneName(this.sceneManager.scene, baseName);
     const light = createPresetLight(type, { scene: this.sceneManager.scene, name });
-    if (type !== 'directional') {
-      light.position.set(0, presetSettings.lights.defaultSpawnHeight, 0);
-    }
+    light.position.fromArray(presetSettings.clickSpawnPosition);
+    syncLightTransform(light);
 
     const id = `preset_light_${++this._counter}_${Date.now()}`;
     const parent =
@@ -46,11 +45,7 @@ export class PresetSpawner {
     const baseName = String(label).replace(/\s+/g, '');
     const name = makeUniqueSceneName(this.sceneManager.scene, baseName);
     const mesh = createPresetShape(type, { name });
-    const spawnY =
-      type === 'plane'
-        ? presetSettings.shapes.planeSpawnHeight
-        : presetSettings.shapes.defaultSpawnHeight;
-    mesh.position.set(0, spawnY, 0);
+    mesh.position.fromArray(presetSettings.clickSpawnPosition);
 
     const id = `preset_shape_${++this._counter}_${Date.now()}`;
     this.sceneManager.addEntity(

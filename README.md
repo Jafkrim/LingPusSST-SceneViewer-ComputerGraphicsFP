@@ -213,7 +213,7 @@ src/config/
 ├── hudSettings.json      # Panel dock fallback metrics, GPU timer limits, toolbar/gizmo/pie-menu constants and labels.
 ├── keybinds.json         # Default action-to-input mappings loaded by InputManager and resettable in Settings.
 ├── lightingSettings.json # Ambient/sun/moon defaults, shadow map configuration, and prepared day-night sky palette.
-├── presetSettings.json   # Default intensities, colors, dimensions, and geometry parameters for preset lights and shapes.
+├── presetSettings.json   # Default intensities, colors, dimensions, and geometry parameters for preset lights and shapes, plus `clickSpawnPosition` for menu-click spawns.
 ├── previewSettings.json  # Offscreen thumbnail camera/lighting settings and Content Browser sorting/UI rules.
 ├── renderSettings.json   # WebGLRenderer, shadow map, ACES Filmic exposure, and selection outline pass settings.
 ├── timeSettings.json     # GameClock timeScale/pause/calendar configuration and disabled-by-default dayNight schedule.
@@ -355,7 +355,7 @@ src/utils/
 src/world/
 ├── presetLight.js      # Factory constructors for PointLight, SpotLight, DirectionalLight, and RectAreaLight with UE5-style YXZ rotation, configurable per-type `aimLocalDirection` (so all 3 axes steer directional lights), scene-fitted directional shadow frustum (`directionalShadowFit.js`), and locked scale.
 ├── presetShape.js      # Factory constructors for exact 1m geometric primitives (Cube, Sphere, Cylinder, Plane, Cone, Torus).
-├── presetSpawner.js    # Handles `scene:spawnPresetLight` & `scene:spawnPresetShape` toolbar triggers with collision-free naming.
+├── presetSpawner.js    # Handles `scene:spawnPresetLight` & `scene:spawnPresetShape` toolbar clicks (no drag): spawns at `presetSettings.clickSpawnPosition` (`[0, 0, 0]`, same origin as double-clicked `public/` models) with collision-free naming. Dragging still places by surface snap.
 ├── sceneManager.js     # Owns the active scene graph (Lighting & World groups), entity lifecycle, duplication, multi-selection, hierarchy reordering (`canReorder` / `reorderEntities`), backdrop sync, and material caching.
 ├── sceneSerializer.js  # Serializes (in hierarchy order) and restores .scene.json layouts and spawns .glb/.gltf/.prefab.json entities.
 ├── surfaceSnap.js      # Shared surface/vertex snapping helpers used by PlacementTool and TransformTool.
@@ -387,9 +387,11 @@ All camera controllers, viewport tools, and UI panels query **logical action IDs
   * Thrusts along local forward, right, and tilted rotor `up` vector (`E`/`Q`).
   * Requests pointer lock on activation and `LMB` click, or looks while `RMB` is held (`Esc` releases pointer lock).
 * **Walk (`walkController.js`):**
-  * First-person gravity movement (`WASD`, `Space` jump when grounded via `spatialIndex.resolveWalk`) with roll recovery. Horizontal velocity accelerates/decelerates (`acceleration`, `deceleration`, reduced mid-air by `airControl`) instead of snapping to full speed, and holding `Space` keeps jumping with a `jumpCooldown` delay after each landing so the landing bob can settle. Head bob uses a slow (`strideLength`), smooth sine bounce with small amplitudes so run/sprint never feels like vibration.
+  * First-person gravity movement (`WASD`, `Space` jump when grounded via `spatialIndex.resolveWalk`) with roll recovery. Horizontal velocity accelerates/decelerates (`acceleration`, `deceleration`, reduced mid-air by `airControl`) instead of snapping to full speed; reversing against current momentum brakes `turnAroundBoost`× harder so turning back reads as a firm stop instead of a slide. Holding `Space` keeps jumping with a `jumpCooldown` delay after each landing so the landing bob can settle.
   * No virtual `y = 0` floor; free-falls until the simplified collision world resolves a surface.
-  * Camera feel (`walk.bob`): stride-synced vertical bounce + lateral sway + tiny roll/pitch, scaled by *actual* post-collision speed (no bobbing against walls), sprint amplitude boost, idle breathing, strafe lean, and a damped-spring takeoff dip / landing impact (scaled by fall speed). The bob is a visual offset removed before collision each frame; set `bob.enabled = false` to disable.
+  * Camera feel (`walk.bob`): footfall-synced vertical bounce + lateral sway + roll/pitch, driven by *actual* post-collision speed (no bobbing against walls). Cadence and amplitude come from the `bob.gaits` keyframes (`speedRatio` = speed ÷ `moveSpeed`, `stepsPerSecond`, `amplitude`; defaults ≈ walk/`Alt` 1.9, run 2.7, sprint 3.4 steps/s) interpolated and smoothed (`cadenceSmoothing`), so cadence rises sub-linearly like a real gait: walking is not slowed-down jogging and sprinting is not a fast-forwarded run.
+  * Inertia reaction: horizontal acceleration pitches the head forward when pushing off and back when braking or turning around, rolls into lateral acceleration, and lags the head slightly opposite to the push (`inertiaPitchDegPerAccel`, `inertiaRollDegPerAccel`, `inertiaHeadLagMeters`, clamped by `maxInertiaLeanDeg` / `maxHeadLag`, weaker mid-air via `airInertiaScale`).
+  * Jump / landing: damped-spring takeoff dip and landing impact scaled by fall speed (`landImpulseScale`, `maxLandImpulse`, `landPitchPerMeter`), plus a hard landing sheds forward speed (`landSpeedLoss`). Also idle breathing and strafe lean. The bob is a visual offset removed before collision each frame; set `bob.enabled = false` to disable.
   * Requests pointer lock on activation and `LMB` click, or looks while `RMB` is held (`Esc` releases pointer lock).
 * **FOV Zoom & Recovery (`baseController.js`):**
   * Holding `C` (`camera.zoomIn`) or `Z` (`camera.zoomOut`) moves the FOV *target* (`fovZoomSpeed`, clamped to `minFov`–`maxFov`); `PawnManager` eases the real lens toward it (`camera.fovSmoothSpeed`), so zoom never snaps.
@@ -422,7 +424,7 @@ All camera controllers, viewport tools, and UI panels query **logical action IDs
 | **Surveyor Orbit** | `camera.orbit.modifier` | `Alt` | Activates Orbit manipulation when `RMB` fly is not active. |
 | | `camera.orbit.rotate` | `Alt + LMB Drag` | When an object is selected, hides/locks cursor and orbits around the target; does nothing when unselected. |
 | | `camera.orbit.pan` | `Alt + RMB Drag` | Hides/locks cursor; pans camera (using `fallbackPanDistance`) or selected-object pivot across screen plane (`Shift` accelerates). |
-| | *(Wheel / Pinch Dolly)* | `Alt + Scroll` / Pinch | When an object is selected, dollies camera near/far around target (`Shift` accelerates); does nothing when unselected. |
+| | *(Wheel / Pinch Dolly)* | `Alt + Scroll` / Alt + touchpad Pinch | When an object is selected, dollies camera near/far around target (`Shift` accelerates); does nothing when unselected. Touchpad pinch (reported by browsers as `Ctrl + wheel`) is forwarded to the Surveyor instead of dropped; `zoomOnlyInFly` now only gates the `C`/`Z` FOV keys. |
 | | `camera.focus` | `F` | Frames the active selection at `defaultFocusDistance` or current distance (only active when an object/prefab is selected). |
 | **Fly / Drone / Walk** | `camera.fly.engage` / `camera.look` | `RMB` / Pointer Lock | Engages Fly mode in **Surveyor** (`RMB` without `Alt`) or rotates camera yaw/pitch while pointer is locked or `RMB` is held (**Drone**/**Walk**). |
 | | `camera.moveForward` | `W` | Moves forward. |

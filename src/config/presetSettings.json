@@ -1,8 +1,8 @@
 {
+  "clickSpawnPosition": [0, 0, 0],
   "lights": {
     "defaultColor": "#ffffff",
     "rotationOrder": "YXZ",
-    "defaultSpawnHeight": 2.5,
     "types": {
       "directional": {
         "defaultName": "DirectionalLight",
@@ -68,8 +68,6 @@
     "defaultColor": "#cccccc",
     "roughness": 0.6,
     "metalness": 0.1,
-    "defaultSpawnHeight": 0.5,
-    "planeSpawnHeight": 0,
     "catalog": [
       {
         "id": "cube",
