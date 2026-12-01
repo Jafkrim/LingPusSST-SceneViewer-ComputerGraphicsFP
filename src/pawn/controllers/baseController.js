@@ -127,8 +127,10 @@ export class BaseController {
     const zoomOut = Boolean(this.inputManager.isActionActive(zoomOutAction));
     if (zoomIn === zoomOut) return;
 
+    // Keys move the FOV *target*; PawnManager eases the real lens toward it so zoom never snaps.
     const delta = this.config.fovZoomSpeed * dt * (zoomIn ? -1 : 1);
-    this.manager.setFov(clamp(this.camera.fov + delta, this.config.minFov, this.config.maxFov));
+    const base = this.manager.fovTarget ?? this.camera.fov;
+    this.manager.requestFov(clamp(base + delta, this.config.minFov, this.config.maxFov));
   }
 
   // eslint-disable-next-line no-unused-vars

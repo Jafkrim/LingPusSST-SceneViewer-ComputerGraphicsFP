@@ -272,6 +272,8 @@ export class BatchPoolManager {
         if (!bvh) continue;
         callback({
           bvh,
+          geometry: part.geometry,
+          proxy,
           matrixWorld: proxy.matrixWorld,
           boundingBox: part.geometry.boundingBox,
         });

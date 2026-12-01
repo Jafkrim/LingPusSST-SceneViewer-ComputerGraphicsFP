@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 import worldSettings from '@/config/worldSettings.json';
 import { ensureBvhPatched } from '@/utils/bvhSetup.js';
+import { CollisionWorld } from '@/world/collision/collisionWorld.js';
 
 ensureBvhPatched();
 
@@ -15,6 +16,8 @@ export class SpatialIndex {
     this.eventBus = eventBus ?? null;
     this.batchPool = batchPool;
     this._meshes = [];
+    /** Simplified auto-generated collision used by Walk/Drone (render triangles are never touched). */
+    this.collision = new CollisionWorld({ sceneManager, eventBus, batchPool });
     this._raycaster = new THREE.Raycaster();
     this._raycaster.firstHitOnly = true;
 
@@ -106,64 +109,9 @@ export class SpatialIndex {
     return this.raycast(this._raycaster.ray.origin, this._raycaster.ray.direction, Infinity);
   }
 
-  _resolveAgainstBvh(bvh, matrixWorld, boundingBox, center, radius) {
-    this._tmpInvMat.copy(matrixWorld).invert();
-    this._tmpLocalSphere.copy(this._tmpSphere).applyMatrix4(this._tmpInvMat);
-
-    if (boundingBox && !boundingBox.intersectsSphere(this._tmpLocalSphere)) {
-      return false;
-    }
-
-    let hitAny = false;
-    bvh.shapecast({
-      intersectsBounds: (box) => box.intersectsSphere(this._tmpLocalSphere),
-      intersectsTriangle: (tri) => {
-        tri.closestPointToPoint(this._tmpLocalSphere.center, this._tmpClosest);
-        const distSq = this._tmpClosest.distanceToSquared(this._tmpLocalSphere.center);
-        if (distSq < this._tmpLocalSphere.radius * this._tmpLocalSphere.radius) {
-          this._tmpWorldClosest.copy(this._tmpClosest).applyMatrix4(matrixWorld);
-          this._tmpNormal.subVectors(center, this._tmpWorldClosest);
-          const dist = this._tmpNormal.length();
-          if (dist > SPATIAL_CFG.minCollisionDist) {
-            this._tmpNormal.divideScalar(dist);
-            center.addScaledVector(this._tmpNormal, radius - dist);
-          } else {
-            center.y += radius;
-          }
-          this._tmpSphere.center.copy(center);
-          this._tmpLocalSphere.copy(this._tmpSphere).applyMatrix4(this._tmpInvMat);
-          hitAny = true;
-        }
-        return false;
-      },
-    });
-
-    return hitAny;
-  }
-
+  /** Movement collision: pushes `center` out of simplified collision shapes. */
   resolveSphere(center, radius) {
-    let collided = false;
-    this._tmpSphere.set(center, radius);
-
-    for (const mesh of this._meshes) {
-      const bvh = mesh.geometry.boundsTree;
-      if (!bvh) continue;
-      if (
-        this._resolveAgainstBvh(bvh, mesh.matrixWorld, mesh.geometry.boundingBox, center, radius)
-      ) {
-        collided = true;
-      }
-    }
-
-    if (this.batchPool?.forEachActiveCollider) {
-      this.batchPool.forEachActiveCollider(({ bvh, matrixWorld, boundingBox }) => {
-        if (this._resolveAgainstBvh(bvh, matrixWorld, boundingBox, center, radius)) {
-          collided = true;
-        }
-      });
-    }
-
-    return collided;
+    return this.collision.resolveSphere(center, radius);
   }
 
   resolveWalk(eyePosition, radius, eyeHeight) {
@@ -182,7 +130,7 @@ export class SpatialIndex {
 
     // 2. Downward ground snap ray from waist to slightly below feet
     const rayOrigin = new THREE.Vector3(eyePosition.x, footY + eyeHeight * 0.5, eyePosition.z);
-    const hit = this.raycast(
+    const hit = this.collision.raycast(
       rayOrigin,
       new THREE.Vector3(0, -1, 0),
       eyeHeight * 0.5 + SPATIAL_CFG.groundProbeMargin
@@ -196,6 +144,7 @@ export class SpatialIndex {
   }
 
   dispose() {
+    this.collision.dispose();
     for (const u of this._unsubs) u?.();
     this._unsubs = [];
     this._meshes = [];

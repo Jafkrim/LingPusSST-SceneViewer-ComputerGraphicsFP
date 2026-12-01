@@ -65,6 +65,7 @@ export class PawnManager {
     this._perspNear = near;
     this._perspFar = far;
     this._reversedZ = Boolean(reversedZEnabled);
+    this._fovTarget = fov;
 
     const origUpdateProj = this.perspectiveCamera.updateProjectionMatrix.bind(this.perspectiveCamera);
     this.perspectiveCamera.updateProjectionMatrix = () => {
@@ -312,9 +313,12 @@ export class PawnManager {
     ctrl?._syncAngles?.();
   }
 
-  /** Single source of truth for FOV: shared by every controller mode and the toolbar. */
-  setFov(fov) {
-    if (!Number.isFinite(fov)) return;
+  get fovTarget() {
+    return this._fovTarget;
+  }
+
+  /** Applies a FOV to the lens immediately (no easing) and emits `camera:lensChanged`. */
+  _applyFov(fov) {
     const next = Math.min(this._camCfg.maxFov, Math.max(this._camCfg.minFov, fov));
     if (Math.abs(next - this.perspectiveCamera.fov) <= this._camCfg.fovEpsilon) return;
     this.perspectiveCamera.fov = next;
@@ -322,13 +326,42 @@ export class PawnManager {
     this._emitLensChanged();
   }
 
+  /** Instant FOV (toolbar sliders, resets). Also moves the smoothing target so nothing drifts back. */
+  setFov(fov) {
+    if (!Number.isFinite(fov)) return;
+    this._fovTarget = Math.min(this._camCfg.maxFov, Math.max(this._camCfg.minFov, fov));
+    this._applyFov(this._fovTarget);
+  }
+
+  /** Smooth FOV: sets the goal; `update()` eases the real lens toward it (zoom keys, reset key). */
+  requestFov(fov) {
+    if (!Number.isFinite(fov)) return;
+    this._fovTarget = Math.min(this._camCfg.maxFov, Math.max(this._camCfg.minFov, fov));
+  }
+
+  _updateFovSmoothing(dt) {
+    const current = this.perspectiveCamera.fov;
+    const diff = this._fovTarget - current;
+    if (Math.abs(diff) <= 1e-6) return;
+    const snap = this._camCfg.fovSnapEpsilon ?? 0.01;
+    if (Math.abs(diff) <= snap) {
+      this._applyFov(this._fovTarget);
+      this.perspectiveCamera.fov = this._fovTarget;
+      this.perspectiveCamera.updateProjectionMatrix();
+      return;
+    }
+    const speed = Math.max(0.1, Number(this._camCfg.fovSmoothSpeed ?? 9));
+    this._applyFov(current + diff * (1 - Math.exp(-speed * Math.min(dt, 0.1))));
+  }
+
   resetFov() {
-    this.setFov(this._defaultConfig.fov);
+    this.requestFov(this._defaultConfig.fov);
   }
 
   updateLens({ fov, near, far } = {}) {
     if (typeof fov === 'number' && Number.isFinite(fov)) {
       this.perspectiveCamera.fov = Math.min(this._camCfg.maxFov, Math.max(this._camCfg.minFov, fov));
+      this._fovTarget = this.perspectiveCamera.fov;
     }
     if (typeof near === 'number' && Number.isFinite(near)) {
       this._perspNear = Math.max(this._camCfg.minNear, near);
@@ -375,6 +408,7 @@ export class PawnManager {
     this._orthoHalfHeight = def.orthoHalf;
 
     this.perspectiveCamera.fov = def.fov;
+    this._fovTarget = def.fov;
     this.perspectiveCamera.near = def.near;
     this.perspectiveCamera.far = Number.isFinite(this._perspFar)
       ? this._perspFar
@@ -410,6 +444,7 @@ export class PawnManager {
 
   update(dt, ctx) {
     this._activeController?.update?.(dt, ctx);
+    this._updateFovSmoothing(dt);
     this._refreshOrthoDepth(dt);
   }
 

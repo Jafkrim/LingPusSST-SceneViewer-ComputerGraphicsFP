@@ -251,6 +251,42 @@ export class SceneManager {
     return count;
   }
 
+  /** True when every object is a direct child of one entity container (World or Lighting) so they can be reordered together. */
+  canReorder(objects = []) {
+    if (!objects.length) return false;
+    const parent = objects[0]?.parent ?? null;
+    if (!parent || (parent !== this.worldGroup && parent !== this.lightingGroup)) return false;
+    return objects.every((o) => o?.parent === parent && o.userData?.entityId);
+  }
+
+  /**
+   * Moves `objects` (same container) next to `targetObject`. Container order is the hierarchy order:
+   * Lighting and World never mix, and newly added entities simply append at the bottom.
+   * Pass `targetObject = null` to move to the bottom.
+   */
+  reorderEntities(objects, targetObject = null, { after = false } = {}) {
+    if (!this.canReorder(objects)) return false;
+    const parent = objects[0].parent;
+    if (targetObject && targetObject.parent !== parent) return false;
+
+    const moving = parent.children.filter((c) => objects.includes(c));
+    if (moving.length === 0 || moving.includes(targetObject)) return false;
+
+    const rest = parent.children.filter((c) => !moving.includes(c));
+    let at = targetObject ? rest.indexOf(targetObject) : rest.length;
+    if (at < 0) at = rest.length;
+    else if (targetObject && after) at += 1;
+    rest.splice(at, 0, ...moving);
+
+    const unchanged = rest.length === parent.children.length && rest.every((c, i) => c === parent.children[i]);
+    if (unchanged) return false;
+
+    parent.children.length = 0;
+    parent.children.push(...rest);
+    this.eventBus.emit('scene:changed', { reason: 'reorder' });
+    return true;
+  }
+
   getCachedMaterial(key, factoryFn) {
     if (this.materialCache.has(key)) {
       return this.materialCache.get(key);

@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "autoGenerate": {
+    "maxResolution": 16,
+    "resolutionSteps": [16, 12, 8, 6, 4],
+    "maxBoxesPerShape": 48,
+    "reduceInputMax": 320,
+    "minBoxExtent": 0.02,
+    "minWorldSize": 0.08,
+    "primitiveFromPreset": true,
+    "warmUpOnSceneChange": true,
+    "warmUpTimeoutMs": 800
+  },
+  "broadphase": {
+    "cellSize": 8,
+    "maxCellsPerBody": 64
+  },
+  "query": {
+    "minPushDistance": 0.000001,
+    "maxResolveIterations": 3
+  },
+  "debug": {
+    "enabled": false,
+    "color": "#00ff88"
+  }
+}

@@ -44,6 +44,9 @@ export class DroneController extends BaseController {
     this._pitchVel = 0;
     this._tiltPitch = 0;
     this._tiltRoll = 0;
+    this._tiltPitchVel = 0;
+    this._tiltRollVel = 0;
+    this._speedScale = 1;
     this._velocity = new THREE.Vector3();
     this._currentThrust = new THREE.Vector3();
 
@@ -62,6 +65,8 @@ export class DroneController extends BaseController {
     this._pitchVel = 0;
     this._tiltPitch = 0;
     this._tiltRoll = 0;
+    this._tiltPitchVel = 0;
+    this._tiltRollVel = 0;
   }
 
   activate() {
@@ -69,6 +74,7 @@ export class DroneController extends BaseController {
     this._syncAngles();
     this._velocity.set(0, 0, 0);
     this._currentThrust.set(0, 0, 0);
+    this._speedScale = 1;
     this._lookHeld = false;
     this.inputManager.requestPointerLock();
     this._syncCursorState();
@@ -141,7 +147,12 @@ export class DroneController extends BaseController {
     const planarInput = new THREE.Vector2(strafeInput, forwardInput);
     if (planarInput.lengthSq() > 1) planarInput.normalize();
 
-    const speedScale = this._getMoveSpeedMultiplier(true);
+    // Sprint/slow are throttle changes, not switches: ease the multiplier so thrust, speed caps and
+    // attitude never step when Shift/Alt is pressed or released.
+    const targetScale = this._getMoveSpeedMultiplier(true);
+    const scaleResponse = Number(this.config.speedScaleResponse ?? DRONE_DEFAULTS.speedScaleResponse ?? 3.5);
+    this._speedScale += (targetScale - this._speedScale) * (1 - Math.exp(-scaleResponse * clampedDt));
+    const speedScale = this._speedScale;
     const maxHoriz = this.config.maxHorizontalSpeed * speedScale;
     const maxVert = this.config.maxVerticalSpeed * speedScale;
 
@@ -166,21 +177,34 @@ export class DroneController extends BaseController {
     planarVel.multiplyScalar(Math.exp(-this.config.horizontalDrag * clampedDt));
     upVel.multiplyScalar(Math.exp(-this.config.verticalDrag * clampedDt));
 
-    if (planarVel.length() > maxHoriz) {
-      planarVel.setLength(maxHoriz);
+    // Soft speed cap: excess speed bleeds off (like extra drag) instead of being clipped in one frame.
+    const overspeedRate = Number(this.config.overspeedDamping ?? DRONE_DEFAULTS.overspeedDamping ?? 2.5);
+    const overBlend = 1 - Math.exp(-overspeedRate * clampedDt);
+    const planarSpeed = planarVel.length();
+    if (planarSpeed > maxHoriz) {
+      planarVel.setLength(planarSpeed + (maxHoriz - planarSpeed) * overBlend);
     }
-    const clampedUpSpeed = clamp(upVel.dot(upDir), -maxVert, maxVert);
-    upVel.copy(upDir).multiplyScalar(clampedUpSpeed);
+    const upSpeedNow = upVel.dot(upDir);
+    const upLimit = Math.abs(upSpeedNow) > maxVert ? upSpeedNow + (Math.sign(upSpeedNow) * maxVert - upSpeedNow) * overBlend : upSpeedNow;
+    upVel.copy(upDir).multiplyScalar(upLimit);
 
     this._velocity.copy(planarVel).add(upVel);
 
-    // Quadcopter pitch/roll attitude from translational thrust + subtle yaw-turn bank
-    const localForwardSpeed = planarVel.dot(forwardDir);
-    const localRightSpeed = planarVel.dot(rightDir);
+    // Quadcopter attitude: a real drone tips toward its *acceleration* (thrust vector), then relaxes as
+    // drag balances it. Tilt is normalised against fixed sprint-level references (never the live
+    // Shift/Alt multiplier) and follows a damped spring, so speed changes read as smooth leans.
+    const baseSprint = Math.max(1, Number(this.config.sprintMultiplier ?? 1));
+    const accelRef = Math.max(0.01, this.config.horizontalAccel * baseSprint);
+    const speedRef = Math.max(0.01, this.config.maxHorizontalSpeed * baseSprint);
     const maxTiltRad = THREE.MathUtils.degToRad(this.config.maxTiltDeg);
+    const accelW = clamp(Number(this.config.tiltAccelWeight ?? DRONE_DEFAULTS.tiltAccelWeight ?? 0.7), 0, 1);
 
-    const desiredTiltPitch =
-      -clamp(localForwardSpeed / Math.max(maxHoriz, 0.01), -1, 1) * maxTiltRad;
+    const thrustFwd = this._currentThrust.dot(forwardDir) / accelRef;
+    const thrustRight = this._currentThrust.dot(rightDir) / accelRef;
+    const velFwd = planarVel.dot(forwardDir) / speedRef;
+    const velRight = planarVel.dot(rightDir) / speedRef;
+
+    const desiredTiltPitch = -clamp(thrustFwd * accelW + velFwd * (1 - accelW), -1, 1) * maxTiltRad;
     const yawBank =
       clamp(
         this._yawVel * this.config.yawBankFactor,
@@ -188,11 +212,16 @@ export class DroneController extends BaseController {
         this.config.yawBankMaxRatio
       ) * maxTiltRad;
     const desiredTiltRoll =
-      -clamp(localRightSpeed / Math.max(maxHoriz, 0.01), -1, 1) * maxTiltRad + yawBank;
+      -clamp(thrustRight * accelW + velRight * (1 - accelW), -1, 1) * maxTiltRad + yawBank;
 
-    const tiltBlend = 1 - Math.exp(-this.config.tiltResponsiveness * clampedDt);
-    this._tiltPitch += (desiredTiltPitch - this._tiltPitch) * tiltBlend;
-    this._tiltRoll += (desiredTiltRoll - this._tiltRoll) * tiltBlend;
+    const omega = Math.max(1, Number(this.config.tiltResponsiveness ?? DRONE_DEFAULTS.tiltResponsiveness));
+    const zeta = Number(this.config.tiltDamping ?? DRONE_DEFAULTS.tiltDamping ?? 0.8);
+    const k = omega * omega;
+    const c = 2 * zeta * omega;
+    this._tiltPitchVel += ((desiredTiltPitch - this._tiltPitch) * k - this._tiltPitchVel * c) * clampedDt;
+    this._tiltRollVel += ((desiredTiltRoll - this._tiltRoll) * k - this._tiltRollVel * c) * clampedDt;
+    this._tiltPitch += this._tiltPitchVel * clampedDt;
+    this._tiltRoll += this._tiltRollVel * clampedDt;
 
     this.camera.quaternion.setFromEuler(
       new THREE.Euler(this._pitch + this._tiltPitch, this._yaw, this._tiltRoll, 'YXZ')

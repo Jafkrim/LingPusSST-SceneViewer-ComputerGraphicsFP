@@ -118,7 +118,25 @@ export class SceneSerializer {
     const fallbackName = String(this.saveConfig.defaultName ?? 'untitled');
     const entities = [];
 
-    for (const [id, entry] of this.sceneManager.entities.entries()) {
+    // Save in hierarchy order (container child order) so user drag-reordering survives save/load.
+    const parentRank = new Map();
+    const childIndex = new Map();
+    const rankOf = (obj) => {
+      const parent = obj.parent;
+      if (!parentRank.has(parent)) {
+        parentRank.set(parent, parentRank.size);
+        const map = new Map();
+        (parent?.children ?? []).forEach((c, i) => map.set(c, i));
+        childIndex.set(parent, map);
+      }
+      return [parentRank.get(parent), childIndex.get(parent).get(obj) ?? 0];
+    };
+    const ordered = [...this.sceneManager.entities.entries()]
+      .map((pair) => ({ pair, rank: rankOf(pair[1].object) }))
+      .sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1])
+      .map((x) => x.pair);
+
+    for (const [id, entry] of ordered) {
       const { object, metadata } = entry;
       const lightProps = serializeLightProps(object);
 
@@ -189,7 +207,7 @@ export class SceneSerializer {
     return defaultName;
   }
 
-  async loadSceneFromDisk() {
+  async loadSceneFromDisk({ beforeLoad = null } = {}) {
     if (!('showOpenFilePicker' in window)) {
       throw new Error('File System Access API is not supported in this browser.');
     }
@@ -212,6 +230,9 @@ export class SceneSerializer {
 
     const parsed = JSON.parse(await file.text());
     const sceneName = file.name.slice(0, -ext.length);
+
+    // Lets the caller reset engine state (like New Scene) once a valid file was picked and parsed.
+    await beforeLoad?.({ fileName: file.name, name: sceneName });
 
     await this.loadScene({ ...parsed, name: parsed.name || sceneName });
     this._activeSceneLogicalPath = file.name;

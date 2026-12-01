@@ -27,6 +27,8 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
   const scaleRowCfg = (getInspCfg().rows ?? []).find((r) => r.key === 'scale');
   let uniformScale = Boolean(scaleRowCfg?.uniformToggle?.enabledDefault);
 
+  const defaultUniformScale = uniformScale;
+
   const el = document.createElement('div');
   el.className = 'hud-ed__group';
 
@@ -52,21 +54,73 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
     }
   };
 
+  /**
+   * Snapshot used for multi-selection scaling: the selection pivot (centroid of world positions,
+   * exactly what the viewport gizmo uses) plus every object's starting scale and world position.
+   */
+  const captureScaleBaseline = () => {
+    const pivot = new THREE.Vector3();
+    const worldPos = new THREE.Vector3();
+    const starts = new Map();
+    for (const target of selectedObjects) {
+      target.updateWorldMatrix(true, false);
+      target.getWorldPosition(worldPos);
+      starts.set(target, { scale: target.scale.clone(), worldPos: worldPos.clone() });
+      pivot.add(worldPos);
+    }
+    pivot.divideScalar(Math.max(1, selectedObjects.length));
+    return { multi: true, pivot, starts };
+  };
+
+  /** Moves every scaled object so the selection scales toward the pivot (gizmo location), not each origin. */
+  const repositionAroundPivot = (baseline) => {
+    const mult = new THREE.Vector3();
+    const next = new THREE.Vector3();
+    for (const target of selectedObjects) {
+      const start = baseline.starts.get(target);
+      if (!start || target.isLight) continue;
+      mult.set(
+        Math.abs(start.scale.x) > 1e-9 ? target.scale.x / start.scale.x : 1,
+        Math.abs(start.scale.y) > 1e-9 ? target.scale.y / start.scale.y : 1,
+        Math.abs(start.scale.z) > 1e-9 ? target.scale.z / start.scale.z : 1
+      );
+      next.copy(start.worldPos).sub(baseline.pivot).multiply(mult).add(baseline.pivot);
+      if (target.parent) {
+        target.parent.updateWorldMatrix(true, false);
+        target.parent.worldToLocal(next);
+      }
+      target.position.copy(next);
+      target.updateMatrixWorld(true);
+      eventBus?.emit?.('scene:changed', {
+        reason: 'transform',
+        id: target.userData?.entityId ?? target.uuid,
+        property: 'position',
+      });
+    }
+  };
+
   /** Writes one axis value to every selected object (uniform ratio only applies to a single object). */
   const writeToSelection = (rowKey, axisIndex, rawValue, precision, baselineAxes = null) => {
     if (selectedObjects.length === 1) {
       writeAxisDisplayValue(selectedObjects[0], rowKey, axisIndex, rawValue, precision, baselineAxes);
       return;
     }
+    const isScale = rowKey === 'scale';
     // Uniform scaling keeps every object's own axis proportions; otherwise write the exact axis value.
-    const keepUniform = rowKey === 'scale' && uniformScale;
+    const keepUniform = isScale && uniformScale;
+    const baseline = isScale ? (baselineAxes?.multi ? baselineAxes : captureScaleBaseline()) : null;
     const run = () => {
       for (const target of selectedObjects) {
+        if (isScale && baseline.starts.has(target) && !target.isLight) {
+          // Always derive from the drag-start scale so scrubbing never accumulates drift.
+          target.scale.copy(baseline.starts.get(target).scale);
+        }
         writeAxisDisplayValue(target, rowKey, axisIndex, rawValue, precision);
       }
     };
     if (keepUniform) run();
     else withoutUniform(run);
+    if (isScale) repositionAroundPivot(baseline);
   };
 
   /** Shared display value for an axis across the selection, or `null` when objects differ. */
@@ -224,6 +278,7 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
       getStep: () => Number(rowCfg.step),
       getPrecision: () => rowCfg.precision,
       onStart: () => {
+        if (rowCfg.key === 'scale' && selectedObjects.length > 1) return captureScaleBaseline();
         const targetObj = getSingleObject();
         return rowCfg.key === 'scale' && targetObj
           ? [targetObj.scale.x, targetObj.scale.y, targetObj.scale.z]
@@ -380,6 +435,14 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
     }
   };
 
+  // New Scene behaves like a page refresh: the Uniform toggle (and the gizmo that follows it) returns to default.
+  const unsubNewScene = eventBus?.on?.('scene:new', () => {
+    if (uniformScale === defaultUniformScale) return;
+    uniformScale = defaultUniformScale;
+    eventBus?.emit?.('inspector:uniformScaleChanged', { enabled: uniformScale });
+    render(selectedObjects);
+  });
+
   return {
     el,
     render,
@@ -389,6 +452,7 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
       render(selectedObjects);
     },
     dispose() {
+      unsubNewScene?.();
       inputs.clear();
       resetButtons.clear();
       el.remove();

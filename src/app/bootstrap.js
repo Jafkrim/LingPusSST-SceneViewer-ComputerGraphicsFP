@@ -266,6 +266,8 @@ export function bootstrapApp() {
     uiManager,
     selectionTool,
     transformTool,
+    placementTool,
+    engine,
     uiSettings: initialUiSettings,
     isBlocked: isModalBlocked,
   });

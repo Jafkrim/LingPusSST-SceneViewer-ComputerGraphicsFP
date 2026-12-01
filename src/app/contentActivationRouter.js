@@ -21,6 +21,8 @@ export class ContentActivationRouter {
         if (item.category === 'models' || item.category === 'prefabs') {
           await this.sceneSerializer.spawnEntityFromAsset(item.logicalPath);
         } else if (item.category === 'scenes') {
+          // Same refresh as New Scene (handled by SceneActionController) before the scene loads.
+          this.eventBus.emit('scene:resetForLoad', { source: 'contentBrowser' });
           await this.sceneSerializer.loadScene(item.logicalPath);
           this.sceneManager.setSceneNameFromFile(item.fileName ?? item.logicalPath);
         } else if (item.category === 'environments') {

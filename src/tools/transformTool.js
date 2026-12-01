@@ -126,6 +126,10 @@ export class TransformTool {
     return single ? [single] : [];
   }
 
+  _getPrimaryTarget(objects) {
+    return objects[objects.length - 1] ?? null;
+  }
+
   _computeSelectionCentroid(objects) {
     const center = new THREE.Vector3();
     if (!objects.length) return center;
@@ -263,15 +267,8 @@ export class TransformTool {
     e.preventDefault();
 
     const origin = this._computeSelectionCentroid(targets);
-    const basis =
-      targets.length === 1
-        ? this._getBasisAxes(targets[0])
-        : {
-            quat: new THREE.Quaternion(),
-            X: new THREE.Vector3(1, 0, 0),
-            Y: new THREE.Vector3(0, 1, 0),
-            Z: new THREE.Vector3(0, 0, 1),
-          };
+    // Multi-selection in Local space follows the primary (last selected) object's orientation.
+    const basis = this._getBasisAxes(this._getPrimaryTarget(targets));
     const plane = this._buildDragPlane(handle, origin, basis);
     const hitStart = this._intersectDragPlane(e, plane);
     if (!hitStart) return;
@@ -437,7 +434,13 @@ export class TransformTool {
       }
       item.target.scale.copy(item.startScale).multiply(multVec);
       if (st.items.length > 1) {
-        const scaledOffset = item.offsetFromOrigin.clone().multiply(multVec);
+        // Scale the offset along the gizmo basis (identity in Global, primary object's axes in Local).
+        const invBasis = st.basis.quat.clone().invert();
+        const scaledOffset = item.offsetFromOrigin
+          .clone()
+          .applyQuaternion(invBasis)
+          .multiply(multVec)
+          .applyQuaternion(st.basis.quat);
         item.target.position.copy(st.origin).add(scaledOffset);
       }
     }
@@ -542,9 +545,16 @@ export class TransformTool {
     }
     const proxyPivot = this._multiPivot ?? (this._multiPivot = new THREE.Object3D());
     proxyPivot.position.copy(this._computeSelectionCentroid(objects));
-    proxyPivot.quaternion.identity();
     proxyPivot.scale.set(1, 1, 1);
-    this.guides.updateTransform(proxyPivot, this.camera, 'global');
+    if (this.space === 'local') {
+      const primary = this._getPrimaryTarget(objects);
+      primary.updateWorldMatrix(true, false);
+      primary.getWorldQuaternion(proxyPivot.quaternion);
+    } else {
+      proxyPivot.quaternion.identity();
+    }
+    proxyPivot.updateMatrixWorld(true);
+    this.guides.updateTransform(proxyPivot, this.camera, this.space);
   }
 
   dispose() {

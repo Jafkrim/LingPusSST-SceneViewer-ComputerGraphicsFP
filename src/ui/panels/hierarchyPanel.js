@@ -28,6 +28,7 @@ export class HierarchyPanel {
     this._selectedOrder = [];
     this._anchorObject = null;
     this._rowObjects = [];
+    this._drag = null;
     this._keybinds = {
       'selection.additive': defaultKeybinds['selection.additive'],
       'selection.range': defaultKeybinds['selection.range'],
@@ -48,6 +49,27 @@ export class HierarchyPanel {
 
     this.el.append(this._headerEl, this._treeEl);
 
+    // Dropping on empty space below the rows sends the dragged entities to the bottom of their container.
+    this._treeEl.addEventListener('dragover', (e) => {
+      if (!this._drag || e.target !== this._treeEl) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      this._clearDropMarks();
+      this._treeEl.classList.add('is-drop-end');
+    });
+    this._treeEl.addEventListener('dragleave', (e) => {
+      if (e.target === this._treeEl) this._treeEl.classList.remove('is-drop-end');
+    });
+    this._treeEl.addEventListener('drop', (e) => {
+      const drag = this._drag;
+      this._treeEl.classList.remove('is-drop-end');
+      if (!drag || e.target !== this._treeEl) return;
+      e.preventDefault();
+      this.sceneManager.reorderEntities(drag.objects, null);
+      this._endDrag();
+      this.render();
+    });
+
     const onSelectionUpdated = (payload) => {
       this._selectedIds = extractSelectionIds(payload);
       this._selectedOrder = Array.isArray(payload?.objects)
@@ -66,6 +88,7 @@ export class HierarchyPanel {
 
     this._unsubs = [
       this.eventBus?.on?.('scene:hierarchyChanged', () => this.render()),
+      this.eventBus?.on?.('scene:new', () => this.resetToDefault()),
       this.eventBus?.on?.('scene:changed', () => this.render()),
       this.eventBus?.on?.('scene:entityAdded', () => {
         if (this.sceneManager?.worldGroup) {
@@ -83,6 +106,18 @@ export class HierarchyPanel {
         if (fileName === 'keybinds.json') applyKeybinds(data);
       }),
     ].filter(Boolean);
+  }
+
+  /** Back to first-launch state: collapsed-state memory, anchors, and drag state are cleared. */
+  resetToDefault() {
+    this._expandedIds.clear();
+    this._autoExpandedRoots.clear();
+    this._selectedIds.clear();
+    this._selectedOrder = [];
+    this._anchorObject = null;
+    this._drag = null;
+    this._treeEl.scrollTop = 0;
+    this.render();
   }
 
   _toggleExpanded(nodeId) {
@@ -135,17 +170,21 @@ export class HierarchyPanel {
         id: child.uuid,
         label,
         object: child,
+        parent,
         children,
       });
     }
 
-    out.sort((a, b) =>
-      a.label.localeCompare(b.label, undefined, {
-        sensitivity: 'base',
-        numeric: true,
-      })
-    );
-
+    // Order is the real container order (new entities append at the bottom); users reorder by dragging.
+    // The two top-level containers have a fixed display position: Lighting on top, World at the bottom.
+    if (parent === this.sceneManager?.scene) {
+      const rank = (node) => {
+        if (node.object === this.sceneManager?.lightingGroup) return 0;
+        if (node.object === this.sceneManager?.worldGroup) return 2;
+        return 1;
+      };
+      out.sort((a, b) => rank(a) - rank(b)); // Array.prototype.sort is stable
+    }
     return out;
   }
 
@@ -278,8 +317,9 @@ export class HierarchyPanel {
         const isExpanded = hasChildren && this._expandedIds.has(node.id);
         const isActive = this._selectedIds.has(node.id);
 
-        const row = document.createElement('button');
-        row.type = 'button';
+        const row = document.createElement('div');
+        row.setAttribute('role', 'treeitem');
+        row.tabIndex = -1;
         row.className = `hud-cb__tree-item${isActive ? ' is-active' : ''}`;
         row.style.paddingLeft = `calc(${H_SETTINGS.baseIndentPx + depth * H_SETTINGS.depthIndentPx}px * var(--ui-scale, 1))`;
 
@@ -305,6 +345,7 @@ export class HierarchyPanel {
         }
 
         row.addEventListener('click', (e) => this._handleRowClick(e, node));
+        this._bindRowDrag(row, node);
 
         row.addEventListener('dblclick', (e) => {
           e.stopPropagation();
@@ -324,6 +365,82 @@ export class HierarchyPanel {
     };
 
     renderBranch(roots, 0);
+  }
+
+  // ---- Drag-to-reorder (selected entities only; Lighting and World never mix) ----
+
+  _isReorderableNode(node) {
+    const obj = node.object;
+    return Boolean(obj?.userData?.entityId) && this.sceneManager?.canReorder?.([obj]);
+  }
+
+  /** Objects that would move: the current selection if the dragged row is part of it, otherwise just that row. */
+  _resolveDragObjects(node) {
+    const selected = this._selectedOrder.filter((o) => o?.userData?.entityId);
+    return this._selectedIds.has(node.id) && selected.length > 0 ? selected : [node.object];
+  }
+
+  _clearDropMarks() {
+    for (const el of this._treeEl.querySelectorAll('.is-drop-before, .is-drop-after, .is-drop-end')) {
+      el.classList.remove('is-drop-before', 'is-drop-after', 'is-drop-end');
+    }
+  }
+
+  _endDrag() {
+    this._drag = null;
+    this._clearDropMarks();
+    for (const el of this._treeEl.querySelectorAll('.is-dragging')) el.classList.remove('is-dragging');
+  }
+
+  _bindRowDrag(row, node) {
+    if (this._isReorderableNode(node)) {
+      row.draggable = true;
+
+      row.addEventListener('dragstart', (e) => {
+        const objects = this._resolveDragObjects(node);
+        // Mixed Lighting + World (or non-entity) selections cannot be reordered.
+        if (!this.sceneManager?.canReorder?.(objects)) {
+          e.preventDefault();
+          return;
+        }
+        this._drag = { objects, parent: objects[0].parent };
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', objects.map((o) => o.name).join(', '));
+        row.classList.add('is-dragging');
+      });
+
+      row.addEventListener('dragend', () => this._endDrag());
+    }
+
+    row.addEventListener('dragover', (e) => {
+      const drag = this._drag;
+      if (!drag) return;
+      const target = node.object;
+      if (target.parent !== drag.parent || !target.userData?.entityId || drag.objects.includes(target)) {
+        e.dataTransfer.dropEffect = 'none';
+        this._clearDropMarks();
+        return;
+      }
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const rect = row.getBoundingClientRect();
+      const after = e.clientY > rect.top + rect.height / 2;
+      this._clearDropMarks();
+      row.classList.add(after ? 'is-drop-after' : 'is-drop-before');
+    });
+
+    row.addEventListener('drop', (e) => {
+      const drag = this._drag;
+      if (!drag) return;
+      const target = node.object;
+      if (target.parent !== drag.parent || drag.objects.includes(target)) return;
+      e.preventDefault();
+      const rect = row.getBoundingClientRect();
+      const after = e.clientY > rect.top + rect.height / 2;
+      this.sceneManager.reorderEntities(drag.objects, target, { after });
+      this._endDrag();
+      this.render();
+    });
   }
 
   mount(parent) {

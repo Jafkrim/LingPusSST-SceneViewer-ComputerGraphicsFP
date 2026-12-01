@@ -206,7 +206,8 @@ src/app/
 #### Configuration (`src/config/`)
 ```text
 src/config/
-├── cameraSettings.json   # Camera lens defaults, frustum bounds, and per-controller tuning (Surveyor, Drone, Walk).
+├── cameraSettings.json   # Camera lens defaults, smooth FOV easing (`fovSmoothSpeed`), frustum bounds, and per-controller tuning (Surveyor, Drone attitude spring, Walk head-bob).
+├── collisionSettings.json # Auto-generated simple-collision tunables: voxel resolution steps, box budget (`maxBoxesPerShape`, `reduceInputMax`), world-space minimum thickness (`minBoxExtent`), broadphase cell size, query iterations, debug hook flags.
 ├── engineSettings.json   # Main-loop delta clamp, DPR cap, config storage/sync endpoints, asset cache & SSE retry rules.
 ├── guideSettings.json    # Viewport infinite grid, world axes, and transform gizmo geometry/interaction tunables.
 ├── hudSettings.json      # Panel dock fallback metrics, GPU timer limits, toolbar/gizmo/pie-menu constants and labels.
@@ -240,11 +241,11 @@ src/engine/
 ```text
 src/pawn/
 ├── controllers/                # Swappable camera navigation modes driven by cameraSettings.json
-│   ├── baseController.js       # Shared controller lifecycle, FOV zoom/recovery, and runtime settings:cameraChanged patch handler.
-│   ├── droneController.js      # Quadcopter physics with 3D aim-aligned thrust, motor spool-up lag, rotational inertia, and yaw-turn banking.
+│   ├── baseController.js       # Shared controller lifecycle, FOV zoom keys (move a FOV *target*), and runtime settings:cameraChanged patch handler.
+│   ├── droneController.js      # Quadcopter physics with 3D aim-aligned thrust, motor spool-up lag, eased Shift/Alt throttle, soft speed caps, and a damped-spring attitude (tilts toward thrust/acceleration, not a velocity ratio).
 │   ├── surveyorController.js   # RMB-hold Fly mode and RMB-up Alt-modified Orbit/Pan/Zoom with selection framing.
-│   └── walkController.js       # First-person gravity movement with spatialIndex ground & wall collision.
-└── pawnManager.js              # Owns Perspective & Orthographic cameras (with Reversed-Z infinite far support), switches controllers, and updates active navigation.
+│   └── walkController.js       # First-person gravity movement against simplified collision, with stride-synced head bob, sway, strafe lean, idle breathing, and takeoff/landing spring.
+└── pawnManager.js              # Owns Perspective & Orthographic cameras (Reversed-Z infinite far), switches controllers, eases the lens toward the FOV target every frame (`requestFov` smooth / `setFov` instant), and updates active navigation.
 ```
 
 #### Rendering Pipeline (`src/rendering/`)
@@ -296,7 +297,7 @@ src/ui/
 │   │   ├── renderPanel.js                 # Render tab: hosts collapsible render sections.
 │   │   ├── inspectorSections/             # Sections auto-discovered inside InspectorPanel (A-Z)
 │   │   │   ├── lightSection.js            # Edits light color, intensity, attenuation range, spotlight cone/penumbra, area dimensions, and shadow casting.
-│   │   │   └── transformSection.js        # UE5-style Location/Rotation/Scale rows with axis scrubbers, uniform scale lock, light scale lock, and per-row reset.
+│   │   │   └── transformSection.js        # UE5-style Location/Rotation/Scale rows with axis scrubbers, uniform scale lock (resets to its default on New Scene), light scale lock, and per-row reset. Multi-selection scaling pivots on the selection centroid (the gizmo location), repositioning objects like the viewport Scale gizmo instead of scaling each object around its own origin.
 │   │   └── renderSections/                # Sections auto-discovered inside RenderPanel (A-Z)
 │   │       ├── depthBufferSection.js      # Toggles Reversed-Z / Standard-Z live (no restart). Defaults to Reversed-Z every launch and new scene unless unsupported.
 │   │       └── viewportGuidesSection.js   # Toggles viewport grid and world XYZ axes visibility.
@@ -309,7 +310,7 @@ src/ui/
 │   │   └── sectionHost.js                 # Shared `SectionHost`: A-Z section auto-discovery, lifecycle, and collapsible group builder for Inspector/Render/Settings.
 │   ├── contentBrowserPanel.js             # Content drawer with hierarchy tree, category filters, relevance search, thumbnails, and drag-to-place.
 │   ├── editorPanel.js                     # Docked right-side panel hosting the resizable Hierarchy tree and tabbed Inspector / Render panes.
-│   ├── hierarchyPanel.js                  # Scene outliner tree displaying Lighting & World entities with multi-selection and double-click inline rename.
+│   ├── hierarchyPanel.js                  # Scene outliner (manual order, no A-Z sort; Lighting fixed on top, World fixed at the bottom) for Lighting & World entities with multi-selection, inline rename, and drag-to-reorder of the selected entities within their own container.
 │   ├── pieMenuPanel.js                    # Config-driven radial pie menus (Tab for panels, ` for camera projection).
 │   ├── settingsPanel.js                   # Centered modal managing UI appearance, Content Browser preview formats, and keybinds.
 │   ├── statsPanel.js                      # Displays real-time FPS, frame time, GPU time, draw calls, triangles, GPU, and GLSL versions.
@@ -355,10 +356,13 @@ src/world/
 ├── presetLight.js      # Factory constructors for PointLight, SpotLight, DirectionalLight, and RectAreaLight with UE5-style YXZ rotation, configurable per-type `aimLocalDirection` (so all 3 axes steer directional lights), scene-fitted directional shadow frustum (`directionalShadowFit.js`), and locked scale.
 ├── presetShape.js      # Factory constructors for exact 1m geometric primitives (Cube, Sphere, Cylinder, Plane, Cone, Torus).
 ├── presetSpawner.js    # Handles `scene:spawnPresetLight` & `scene:spawnPresetShape` toolbar triggers with collision-free naming.
-├── sceneManager.js     # Owns the active scene graph (Lighting & World groups), entity lifecycle, duplication, multi-selection, backdrop sync, and material caching.
-├── sceneSerializer.js  # Serializes and restores .scene.json layouts and spawns .glb/.gltf/.prefab.json entities.
+├── sceneManager.js     # Owns the active scene graph (Lighting & World groups), entity lifecycle, duplication, multi-selection, hierarchy reordering (`canReorder` / `reorderEntities`), backdrop sync, and material caching.
+├── sceneSerializer.js  # Serializes (in hierarchy order) and restores .scene.json layouts and spawns .glb/.gltf/.prefab.json entities.
 ├── surfaceSnap.js      # Shared surface/vertex snapping helpers used by PlacementTool and TransformTool.
-└── spatialIndex.js     # Builds and maintains BVH acceleration structures (including BatchedMesh colliders) for fast raycasting, snapping, and collision.
+├── spatialIndex.js     # Exact BVH raycasting for picking/snapping (incl. BatchedMesh) and the facade for movement collision (`resolveSphere`, `resolveWalk`) which delegates to `collision/`.
+└── collision/          # Unreal-style simplified, auto-generated collision (render triangles are never used for movement)
+    ├── collisionShapeGenerator.js  # Converts each unique geometry ONCE into a few local-space boxes (surface voxelisation + tight per-voxel bounds + greedy merge, adaptive resolution, min-waste box merging when over budget, single-AABB only as a last resort) or a sphere for sphere presets; cached per geometry. Flat axes (Planes) are handled without NaN cells and are left un-thickened (thickness is applied per body in world units).
+    └── collisionWorld.js           # Collision bodies (shared shape + instance transform, scale-aware), uniform-grid broadphase, sphere push-out, ray casts, lazy/idle rebuild, and the `forEachShape` / `revision` / `collision:rebuilt` hooks reserved for the future Collision view mode.
 ```
 
 ### 5. Controls & Rebindable Action Contract (`src/engine/inputManager.js` & `src/config/keybinds.json`)
@@ -378,23 +382,25 @@ All camera controllers, viewport tools, and UI panels query **logical action IDs
     * Releasing `RMB` restores Orbit state and cursor.
 * **Drone (`droneController.js`):**
   * Quadcopter flight physics with velocity inertia (`horizontalAccel`, `verticalAccel`, `horizontalDrag`, `verticalDrag`) and angular damping.
-  * Pitch/roll banking into turns (`maxTiltDeg`, `tiltResponsiveness`) and sphere collision bounce (`collisionRadius`, `collisionBounce`).
+  * Sprint/slow (`Shift` / `Alt`) are throttle changes: the multiplier eases (`speedScaleResponse`) and over-speed bleeds off softly (`overspeedDamping`) instead of clipping.
+  * Pitch/roll attitude is a damped spring (`tiltResponsiveness`, `tiltDamping`) that leans toward the commanded thrust (`tiltAccelWeight`) and velocity, normalised to fixed sprint-level references, plus yaw-turn banking (`maxTiltDeg`). Sphere collision bounce uses `collisionRadius`, `collisionBounce`.
   * Thrusts along local forward, right, and tilted rotor `up` vector (`E`/`Q`).
   * Requests pointer lock on activation and `LMB` click, or looks while `RMB` is held (`Esc` releases pointer lock).
 * **Walk (`walkController.js`):**
-  * First-person gravity movement (`WASD`, `Space` jump when grounded via `spatialIndex.resolveWalk`) with roll recovery.
-  * No virtual `y = 0` floor; free-falls until `spatialIndex.js` resolves geometry collision.
+  * First-person gravity movement (`WASD`, `Space` jump when grounded via `spatialIndex.resolveWalk`) with roll recovery. Horizontal velocity accelerates/decelerates (`acceleration`, `deceleration`, reduced mid-air by `airControl`) instead of snapping to full speed, and holding `Space` keeps jumping with a `jumpCooldown` delay after each landing so the landing bob can settle. Head bob uses a slow (`strideLength`), smooth sine bounce with small amplitudes so run/sprint never feels like vibration.
+  * No virtual `y = 0` floor; free-falls until the simplified collision world resolves a surface.
+  * Camera feel (`walk.bob`): stride-synced vertical bounce + lateral sway + tiny roll/pitch, scaled by *actual* post-collision speed (no bobbing against walls), sprint amplitude boost, idle breathing, strafe lean, and a damped-spring takeoff dip / landing impact (scaled by fall speed). The bob is a visual offset removed before collision each frame; set `bob.enabled = false` to disable.
   * Requests pointer lock on activation and `LMB` click, or looks while `RMB` is held (`Esc` releases pointer lock).
 * **FOV Zoom & Recovery (`baseController.js`):**
-  * Holding `C` (`camera.zoomIn`) or `Z` (`camera.zoomOut`) adjusts FOV (`fovZoomSpeed`, clamped to `minFov`–`maxFov`).
-  * Smoothly recovers to `defaultFov` (`fovRecoverySpeed`) on release, except in **Surveyor Fly** (`holdReturn = true`), which holds zoom until `RMB` is released.
+  * Holding `C` (`camera.zoomIn`) or `Z` (`camera.zoomOut`) moves the FOV *target* (`fovZoomSpeed`, clamped to `minFov`–`maxFov`); `PawnManager` eases the real lens toward it (`camera.fovSmoothSpeed`), so zoom never snaps.
+  * `X` (`camera.zoomReset`) eases back to the default FOV. Toolbar FOV slider edits stay instant.
 
 #### Default Action Bindings (`src/config/keybinds.json`)
 
 | Category | Logical Action ID | Default Input(s) | Behavior |
 | :--- | :--- | :--- | :--- |
-| **Scene File** | `scene.new` | `Alt + N` | Clears current scene entities and resets scene title to `Untitled` (**Surveyor** mode). |
-| | `scene.load` | `Alt + O` | Opens native file picker to load a `.scene.json` file from disk (**Surveyor** mode). |
+| **Scene File** | `scene.new` | `Alt + N` | Behaves like a page refresh (works from any camera mode, asks for confirmation): clears the scene, resets title, lighting, game clock, camera (mode, projection, FOV, transform), tools, gizmo mode/space, Inspector Uniform scale toggle, view mode, render/depth settings, viewport guides, Content Browser, Hierarchy state, and every HUD panel/layout value (visibility, HUD-hidden, editor width/tab, toolbar, stats, gizmo). Persisted preferences (theme, UI scale, animations, keybinds) are kept. |
+| | `scene.load` | `Alt + O` | Opens native file picker to load a `.scene.json` file from disk (**Surveyor** mode). Once a valid file is picked, the viewport is refreshed exactly like **New Scene** (camera, lighting, clock, tools, gizmo, view mode, render settings, HUD layout) before the scene loads; cancelling the picker changes nothing. Double-clicking a `.scene.json` in the Content Browser refreshes the viewport the same way (`scene:resetForLoad`). |
 | | `scene.save` | `Alt + S` | Saves the current scene layout to `public/` via `/__scene/save` (**Surveyor** mode). |
 | | `scene.delete` | `Delete` | Deletes all currently selected entities inside **Lighting** or **World**. |
 | **Mode Switching** | `camera.mode.surveyor` | `1` | Switch active controller to **Surveyor** (Hybrid Orbit/Fly). |
@@ -411,7 +417,7 @@ All camera controllers, viewport tools, and UI panels query **logical action IDs
 | | `gizmo.rotate` | `E` | Activates Rotation gizmo when `RMB` fly is not held (**Surveyor** mode). |
 | | `gizmo.scale` | `R` | Activates Scale gizmo when `RMB` fly is not held (**Surveyor** mode). |
 | | `gizmo.snapGrid` | `Ctrl` (hold) | While dragging a Locate handle, snaps movement to steps of the **Snap Grid Multiplier** (Settings → Gizmo, default `0.01` m). The centre handle snaps onto other objects' surfaces and vertices only (no ground snapping). |
-| | `gizmo.toggleSpace` | `T` | Toggles gizmo coordinate space between **Global** and **Local**. |
+| | `gizmo.toggleSpace` | `T` | Toggles gizmo coordinate space between **Global** and **Local**. With multiple objects selected, **Local** orients the gizmo (and its drag axes) to the primary object, i.e. the last selected one. |
 | | `gizmo.duplicate` | `Shift + LMB Drag` | Clones selected entities in place when dragging a gizmo handle. |
 | **Surveyor Orbit** | `camera.orbit.modifier` | `Alt` | Activates Orbit manipulation when `RMB` fly is not active. |
 | | `camera.orbit.rotate` | `Alt + LMB Drag` | When an object is selected, hides/locks cursor and orbits around the target; does nothing when unselected. |
@@ -442,22 +448,52 @@ All camera controllers, viewport tools, and UI panels query **logical action IDs
 | | `ui.toggleHud` | `H` | Toggles Game Mode (hides/shows all HUD panels and viewport guides). |
 | | `ui.toggleContentBrowser` | `Ctrl + Space` | Toggles Content Browser drawer (forces Surveyor mode on open; closes on viewport LMB/RMB click). |
 
+#### Inspector Scale Behavior (`transformSection.js` + `transformTool.js`)
+* Viewport Scale gizmo and Inspector scale fields share the same pivot: the selection centroid. With a single object this is its own origin; with multiple objects, offsets from the centroid are scaled too, so the group scales toward the gizmo location.
+* Multi-selection scrubbing derives from the drag-start snapshot each tick, so repeated updates never accumulate drift.
+* The **Uniform** toggle is synced to the Scale gizmo (`inspector:uniformScaleChanged`) and returns to its configured default on `scene:new`, same as a page refresh.
+
+#### Gizmo Space Behavior (`transformTool.js`)
+* **Global** uses world axes for any selection size.
+* **Local** with one object uses that object's world orientation. With several objects it uses the **primary** object (the last one selected) for the gizmo orientation, drag plane, and axis constraints.
+* Multi-selection pivots stay on the selection centroid; Rotate spins the group around the chosen local axis, and Scale stretches offsets along the local axes so the group scales in the same frame the gizmo shows.
+
+#### Hierarchy Ordering Rules (`hierarchyPanel.js` + `sceneManager.js`)
+* Rows are shown in real container order (no A-Z sorting). New entities and lights always append at the **bottom** of their container.
+* The two top-level containers have a **fixed display position**: **Lighting** is always on top and **World** always at the bottom (display-only; the scene graph order and saved scenes are unaffected).
+* **Lighting** and **World** are separate containers. Drag the selected entities to reorder them; the drop line shows before/after the target row, and dropping on empty space below sends them to the bottom.
+* Reordering is only allowed when every dragged entity lives in the same container. A mixed selection (e.g. one light + one world object) cannot be dragged, and entities cannot be dropped across containers.
+* Order is saved and restored with `.scene.json` (entities are written in hierarchy order).
+
+#### Collision Architecture (`src/world/collision/`)
+* **Exact vs simplified:** `SpatialIndex.raycast` stays exact (BVH) for picking/snapping. Walk/Drone movement uses simplified collision only, so render triangle count no longer affects movement cost or tunnelling.
+* **Auto-generation:** every unique geometry (incl. batched GLB parts) is converted once into ≤ `maxBoxesPerShape` local-space boxes (sphere presets become a true sphere). Surface voxelisation keeps interiors hollow/walkable and tight per-voxel bounds keep floors at their real height. If no resolution fits the budget, the finest result with ≤ `reduceInputMax` boxes is reduced by repeatedly merging the pair whose union adds the least volume, so large/complex models no longer collapse into one solid AABB that blocks empty space. Shapes are cached per geometry and shared by all instances.
+* **Scale safety (uniform & non-uniform):** shapes live in local space and every query goes through the instance matrix, so any object scale is supported.
+  * Minimum thickness for flat/thin shapes (`minBoxExtent`, metres) is applied **per body in world units** (converted per axis by that body's scale). A Plane scaled to 100 stays a ~2 cm floor instead of a 2 m slab, so walking on it is stable (no floating/jitter), and a `1 × 100 × 1` scale thickens each axis correctly.
+  * Sphere presets under non-uniform scale are treated as true ellipsoids (push-out and ray casts); uniform scale keeps the fast sphere path.
+  * Ray casts for boxes and spheres are solved in local space, so non-uniform and mirrored scales hit the right surface.
+  * Bodies smaller than `minWorldSize` are kept but ignored, and re-evaluated on every transform change, so scaling a tiny object up makes it collide (and scaling a big one down stops it).
+  * Inspector scale edits fire `scene:changed`; gizmo drags fire `entity:transformUpdated`; both rebuild the bodies/broadphase lazily on the next query.
+* **Broadphase:** uniform grid (`broadphase.cellSize`); huge bodies (ground planes) go to a global list. Bodies rebuild lazily on `scene:changed` / `entity:transformUpdated` and are pre-warmed on idle.
+* **Opt-out:** set `object.userData.collisionProfile = 'none'` to exclude an object.
+* **Collision view-mode base (not rendered yet):** `spatialIndex.collision.forEachShape(cb)`, `.revision`, `.getStats()`, and the `collision:rebuilt` event expose every generated box/sphere (with its `matrixWorld`) so the later Collision view mode only needs to draw them.
+
 ## Development Progress
 
 ### Application Source Code (`src/`)
-**Implemented Modules (Refactored Architecture):** `101 / 101` active files (`TimeOfDaySystem` & `ViewModeController` ship as ready-to-extend scaffolds)
+**Implemented Modules (Refactored Architecture):** `104 / 104` active files (`TimeOfDaySystem` & `ViewModeController` ship as ready-to-extend scaffolds)
 
 | Module | Active Files | Role |
 | :--- | :---: | :--- |
 | `src/app/` | 6 | Bootstrap wiring, scene/content action controllers, shell HTML & CSS entry |
-| `src/config/` | 14 | Externalized user & engine configuration schemas (`*.json`) |
+| `src/config/` | 15 | Externalized user & engine configuration schemas (`*.json`) |
 | `src/engine/` | 8 | Frame loop, `GameClock` (`timeScale`/pause), `ConfigStore`, `InputManager`, `AssetResolver`, GPU tracking |
 | `src/pawn/` | 5 | Camera rig (`PawnManager`) & Surveyor / Drone / Walk navigation controllers |
 | `src/rendering/` | 14 | `RenderPipeline`, batching compiler/pool, `LightingRig`, prepared `TimeOfDaySystem`, prepared `ViewModeController`, `SelectionOutlinePass`, `GizmoGuides`, `ViewportGuides` |
 | `src/tools/` | 3 | `SelectionTool`, `PlacementTool`, `TransformTool` |
 | `src/ui/` | 38 | HUD panels, `gpuTimer`, `uiConfigNormalizer`, shared panel helpers, modular CSS, and JSON theme engine |
 | `src/utils/` | 7 | Pure math, object merge, theme readers, BVH setup, disposal, naming, numeric scrubber |
-| `src/world/` | 6 | `SceneManager`, `SceneSerializer`, `SpatialIndex`, `PresetLight`, `PresetShape`, `PresetSpawner` |
+| `src/world/` | 8 | `SceneManager`, `SceneSerializer`, `SpatialIndex`, `PresetLight`, `PresetShape`, `PresetSpawner`, `CollisionWorld`, `CollisionShapeGenerator` |
 
 ### Engine Content (`public/engineContent/`)
 **Overall Progress:** `0 / 4` (**0.00%**)

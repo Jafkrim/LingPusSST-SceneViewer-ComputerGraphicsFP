@@ -542,6 +542,61 @@ export class UIManager {
     this._applyHudVisibility();
   }
 
+  /**
+   * Returns every HUD panel/layout value to its first-launch state (what a page refresh gives):
+   * panel visibility, HUD hidden flag, dock sizes, active editor tab, toolbar/stats/gizmo panels,
+   * pie menu and settings modal. Persisted *preferences* (theme, UI scale, animations, keybinds) are kept.
+   */
+  resetToDefault() {
+    this.pieMenuPanel?.cancel?.();
+
+    for (const timer of this._panelAnimTimers.values()) clearTimeout(timer);
+    this._panelAnimTimers.clear();
+    if (this._dockRaf !== null) {
+      cancelAnimationFrame(this._dockRaf);
+      this._dockRaf = null;
+    }
+    for (const entry of Object.values(this._panelRegistry)) {
+      const el = entry.panel === this.settingsPanel ? entry.panel.backdropEl : entry.panel.el;
+      el?.classList.remove('is-panel-hidden');
+    }
+
+    const defaults = structuredClone(defaultUiSettings);
+    const cfg = this.uiConfig;
+    applySessionUiDefaults(cfg, defaults);
+    cfg.panels = { ...defaults.panels };
+    cfg.editorPanel = { ...defaults.editorPanel };
+    cfg.viewportToolbar = { ...defaults.viewportToolbar };
+    cfg.viewportGizmo = { ...defaults.viewportGizmo };
+    cfg.renderPanel = { ...defaults.renderPanel };
+    cfg.hudHidden = Boolean(defaults.hudHidden);
+    cfg.viewMode = defaults.viewMode ?? viewModesConfig.default;
+
+    this.hudHidden = cfg.hudHidden;
+    this.viewMode = cfg.viewMode;
+
+    this.settingsPanel?.setVisible?.(Boolean(cfg.panels.settingsVisible));
+    this.statsPanel?.setVisible?.(Boolean(cfg.panels.statsVisible));
+    this.contentBrowserPanel?.setVisible?.(Boolean(cfg.panels.contentBrowserVisible));
+    this.contentBrowserPanel?.resetToDefault?.();
+    this.editorPanel?.setVisible?.(Boolean(cfg.panels.editorVisible));
+    this.editorPanel?.applyConfig?.(cfg.editorPanel);
+    this.editorPanel?.applyTabsConfig?.(cfg);
+    this.editorPanel?.hierarchyPanel?.resetToDefault?.();
+    this.viewportGizmoPanel?.setVisible?.(Boolean(cfg.panels.viewportGizmoVisible));
+    this.viewportToolbarPanel?.setVisible?.(Boolean(cfg.panels.toolbarVisible ?? true));
+    this.viewportToolbarPanel?.syncAdaptiveWidths?.();
+
+    this._applyUiScale(cfg.uiScale.value / 100);
+    this._syncDockOffsets(
+      cfg.panels.editorVisible ? 1 : 0,
+      cfg.panels.contentBrowserVisible ? 1 : 0,
+      cfg.panels.toolbarVisible ? 1 : 0
+    );
+    this._applyHudVisibility();
+    this._emitSave();
+  }
+
   _emitSave() {
     this.eventBus.emit('config:save', {
       fileName: 'uiSettings.json',
