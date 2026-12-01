@@ -33,6 +33,10 @@ export class BatchPoolManager {
       this.eventBus?.on?.('scene:changed', () => {
         this._dirtyTransforms = true;
       }),
+      // Live gizmo drags fire this every pointer move; keep BatchedMesh instances in step.
+      this.eventBus?.on?.('entity:transformUpdated', () => {
+        this._dirtyTransforms = true;
+      }),
     ].filter(Boolean);
   }
 

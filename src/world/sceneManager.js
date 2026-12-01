@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import worldSettings from '@/config/worldSettings.json';
-import { stripSceneExtension } from '@/utils/sceneName.js';
+import { makeUniqueSceneName, stripDuplicateSuffix, stripSceneExtension } from '@/utils/sceneName.js';
 import { readThemeToken } from '@/utils/themeColors.js';
 
 export class SceneManager {
@@ -104,16 +104,8 @@ export class SceneManager {
     const sourceObj = entry?.object ?? (typeof sourceOrId === 'object' ? sourceOrId : null);
     if (!sourceObj) return null;
 
-    const baseName = (sourceObj.name || 'Entity').replace(/\s*\(\d+\)$/, '');
-    const existingNames = new Set(
-      [...this.entities.values()].map((e) => e.object?.name).filter(Boolean)
-    );
-    let copyIndex = 1;
-    let nextName = `${baseName} (${copyIndex})`;
-    while (existingNames.has(nextName)) {
-      copyIndex += 1;
-      nextName = `${baseName} (${copyIndex})`;
-    }
+    const baseName = stripDuplicateSuffix((sourceObj.name || 'Entity').replace(/\s*\(\d+\)$/, ''));
+    const nextName = makeUniqueSceneName(this.scene, `${baseName}.1`);
 
     const newId = `entity_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const nextMeta = structuredClone(entry?.metadata ?? sourceObj.userData?.entityMeta ?? {});

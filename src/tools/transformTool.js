@@ -13,6 +13,7 @@ export class TransformTool {
     eventBus,
     selectionTool = null,
     sceneManager = null,
+    batchPool = null,
     inputManager = null,
     pawnManager = null,
     surveyorController = null,
@@ -29,6 +30,7 @@ export class TransformTool {
     this.eventBus = eventBus;
     this.selectionTool = selectionTool;
     this.sceneManager = sceneManager;
+    this.batchPool = batchPool;
     this.inputManager = inputManager;
     this.pawnManager = pawnManager;
     this.surveyorController = surveyorController;
@@ -50,6 +52,14 @@ export class TransformTool {
     this._ndc = new THREE.Vector2();
     this._dragState = null;
 
+    const scaleRow = (config?.inspectorPanel?.rows ?? defaultUiSettings.inspectorPanel.rows ?? []).find(
+      (r) => r.key === 'scale'
+    );
+    this._uniformScale = Boolean(scaleRow?.uniformToggle?.enabledDefault);
+    this._snapGridSize = Number(
+      config?.gizmo?.snapGridSize ?? defaultUiSettings.gizmo.snapGridSize
+    );
+
     this._activePointerId = null;
     this._onPointerMove = (e) => this._handlePointerMove(e);
     this._onPointerDown = (e) => this._handlePointerDown(e);
@@ -67,6 +77,12 @@ export class TransformTool {
     this._unsubs = [
       this.eventBus.on('camera:activeCameraChanged', ({ camera: nextCam } = {}) => {
         if (nextCam) this.camera = nextCam;
+      }),
+      this.eventBus.on('settings:gizmoChanged', ({ snapGridSize } = {}) => {
+        if (Number.isFinite(snapGridSize)) this._snapGridSize = snapGridSize;
+      }),
+      this.eventBus.on('inspector:uniformScaleChanged', ({ enabled } = {}) => {
+        this._uniformScale = Boolean(enabled);
       }),
       this.eventBus.on('gizmo:setMode', ({ mode } = {}) => {
         if (mode) this.setMode(mode);
@@ -165,6 +181,11 @@ export class TransformTool {
 
     this._raycaster.setFromCamera(this._ndc, this.camera);
     const hits = this._raycaster.intersectObjects(this.guides.getActivePickables(), false);
+    if (hits.length === 0) return null;
+
+    // The central free-transform handle always wins so axis hit-proxies in front never steal it.
+    const centerHit = hits.find((hit) => hit.object?.userData?.gizmoHandle === 'XYZ');
+    if (centerHit) return 'XYZ';
     return hits[0]?.object?.userData?.gizmoHandle ?? null;
   }
 
@@ -292,13 +313,34 @@ export class TransformTool {
       hitStart,
       startClientX: e.clientX,
       startClientY: e.clientY,
+      targets,
     };
   }
 
-  _applyTranslateDrag(st, deltaWorld) {
+  _getSnapGridSize() {
+    return Number(this._snapGridSize) > 0 ? Number(this._snapGridSize) : 0;
+  }
+
+  _isGridSnapActive() {
+    const action = this.config?.gizmo?.snapGridAction ?? 'gizmo.snapGrid';
+    return Boolean(this.inputManager?.isActionActive?.(action));
+  }
+
+  _applyTranslateDrag(st, deltaWorld, e = null) {
     const move = new THREE.Vector3();
+    const gridSize = this._getSnapGridSize();
+    const gridSnap = Boolean(e) && gridSize > 0 && this._isGridSnapActive();
+
     if (st.handle === 'XYZ') {
       move.copy(deltaWorld);
+      if (gridSnap) {
+        // Relative snap: only the travelled distance is quantised, so an off-grid start stays off-grid.
+        move.set(
+          Math.round(move.x / gridSize) * gridSize,
+          Math.round(move.y / gridSize) * gridSize,
+          Math.round(move.z / gridSize) * gridSize
+        );
+      }
     } else if (st.handle.length === 2) {
       const a1 = st.basis[st.handle[0]];
       const a2 = st.basis[st.handle[1]];
@@ -307,6 +349,18 @@ export class TransformTool {
     } else {
       const axis = st.basis[st.handle];
       move.addScaledVector(axis, deltaWorld.dot(axis));
+    }
+
+    if (gridSnap && st.handle !== 'XYZ') {
+      // Axis / plane handles: snap the travelled distance along each handle axis to the grid.
+      const snappedMove = new THREE.Vector3();
+      const axes = st.handle.length === 2 ? [st.handle[0], st.handle[1]] : [st.handle];
+      for (const key of axes) {
+        const axis = st.basis[key];
+        const dist = Math.round(move.dot(axis) / gridSize) * gridSize;
+        snappedMove.addScaledVector(axis, dist);
+      }
+      move.copy(snappedMove);
     }
 
     for (const item of st.items) {
@@ -365,6 +419,17 @@ export class TransformTool {
       multVec[st.handle.toLowerCase()] = Math.max(minFactor, 1 + amount);
     }
 
+    // Inspector "Uniform" toggle: axis/plane handles scale every axis by the same factor.
+    if (this._uniformScale && st.handle !== 'XYZ') {
+      const factor = Math.max(
+        multVec.x !== 1 ? multVec.x : 0,
+        multVec.y !== 1 ? multVec.y : 0,
+        multVec.z !== 1 ? multVec.z : 0
+      );
+      const shrink = Math.min(multVec.x, multVec.y, multVec.z);
+      multVec.setScalar(shrink < 1 ? shrink : factor || 1);
+    }
+
     for (const item of st.items) {
       if (item.target?.isLight) {
         item.target.scale.set(1, 1, 1);
@@ -400,7 +465,7 @@ export class TransformTool {
     const deltaWorld = new THREE.Vector3().subVectors(hitCurr, st.hitStart);
 
     if (this.mode === 'translate') {
-      this._applyTranslateDrag(st, deltaWorld);
+      this._applyTranslateDrag(st, deltaWorld, e);
     } else if (this.mode === 'rotate') {
       this._applyRotateDrag(st, hitCurr, e);
     } else if (this.mode === 'scale') {

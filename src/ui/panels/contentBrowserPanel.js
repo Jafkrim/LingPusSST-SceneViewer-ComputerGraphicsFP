@@ -73,6 +73,10 @@ export class ContentBrowserPanel {
     });
 
     this._buildDom();
+    if (typeof ResizeObserver !== 'undefined') {
+      this._breadcrumbObserver = new ResizeObserver(() => this._layoutBreadcrumbs());
+      this._breadcrumbObserver.observe(this._breadcrumbEl);
+    }
     this._disposeMarquee = attachMarqueeSelection({
       gridEl: this._gridEl,
       marqueeEl: this._marqueeEl,
@@ -214,12 +218,14 @@ export class ContentBrowserPanel {
 
   _bindEvents() {
     return [
-      this.eventBus?.on?.('content:manifestUpdated', () => {
-        this._previewRenderer.clearCache();
-        if (this._currentPath && !this.assetResolver?.getDirectoryNode?.(this._currentPath)) {
-          this._currentPath = '';
-        }
-        this._renderAll();
+      this.eventBus?.on?.('content:manifestUpdated', (manifest) => {
+        // Manifest pushes arrive in bursts; coalesce them and skip no-op refreshes so thumbnails
+        // are not re-rendered when nothing in public/ actually changed.
+        clearTimeout(this._manifestTimer);
+        this._manifestTimer = setTimeout(
+          () => this._handleManifestUpdated(manifest),
+          CB_TIMING.manifestDebounceMs
+        );
       }),
       this.eventBus?.on?.('ui:contentBrowserChanged', (patch = {}) => {
         let dirty = false;
@@ -253,6 +259,48 @@ export class ContentBrowserPanel {
         }, CB_TIMING.scaleDebounceMs);
       }),
     ].filter(Boolean);
+  }
+
+  _collectManifestPaths(manifest) {
+    const paths = new Set();
+    const walk = (node) => {
+      if (!node) return;
+      for (const file of node.files ?? []) paths.add(`f:${file.logicalPath}`);
+      for (const dir of node.directories ?? []) {
+        paths.add(`d:${dir.logicalPath}`);
+        walk(dir);
+      }
+    };
+    walk(manifest?.tree ?? this.assetResolver?.getManifest?.()?.tree);
+    return paths;
+  }
+
+  _handleManifestUpdated(manifest) {
+    const nextPaths = this._collectManifestPaths(manifest);
+    const prevPaths = this._manifestPaths;
+    this._manifestPaths = nextPaths;
+
+    const unchanged =
+      prevPaths &&
+      prevPaths.size === nextPaths.size &&
+      [...nextPaths].every((p) => prevPaths.has(p));
+    if (unchanged) return;
+
+    // Only thumbnails of files that disappeared need to be dropped; the rest stay cached.
+    if (prevPaths) {
+      for (const p of prevPaths) {
+        if (!nextPaths.has(p) && p.startsWith('f:')) {
+          this._previewRenderer.invalidate?.(p.slice(2));
+        }
+      }
+    } else {
+      this._previewRenderer.clearCache();
+    }
+
+    if (this._currentPath && !this.assetResolver?.getDirectoryNode?.(this._currentPath)) {
+      this._currentPath = '';
+    }
+    this._renderAll();
   }
 
   _isPreviewAllowedForEntry(entry) {
@@ -390,24 +438,61 @@ export class ContentBrowserPanel {
         crumbs.push({ label: part, path: acc });
       }
     }
-
-    crumbs.forEach((crumb, idx) => {
-      if (idx > 0) {
-        const sep = document.createElement('span');
-        sep.className = 'hud-cb__crumb-sep';
-        sep.textContent = CB_LABELS.crumbSeparator;
-        this._breadcrumbEl.appendChild(sep);
-      }
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'hud-cb__crumb-btn';
-      btn.textContent = crumb.label;
-      btn.addEventListener('click', () => this._navigate(crumb.path));
-      this._breadcrumbEl.appendChild(btn);
-    });
+    this._crumbs = crumbs;
+    this._layoutBreadcrumbs();
 
     const currentLabel = crumbs[crumbs.length - 1]?.label ?? this.rootLabel;
     this._searchInput.placeholder = CB_LABELS.searchPlaceholder.replace('{name}', currentLabel);
+  }
+
+  /** Draws the breadcrumb trail; when it does not fit, leading crumbs collapse into a leading "…". */
+  _layoutBreadcrumbs() {
+    const el = this._breadcrumbEl;
+    const crumbs = this._crumbs ?? [];
+    if (!el || crumbs.length === 0) return;
+
+    const draw = (start) => {
+      el.innerHTML = '';
+      const addSep = () => {
+        const sep = document.createElement('span');
+        sep.className = 'hud-cb__crumb-sep';
+        sep.textContent = CB_LABELS.crumbSeparator;
+        el.appendChild(sep);
+      };
+
+      if (start > 0) {
+        const hidden = crumbs[start - 1];
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'hud-cb__crumb-btn hud-cb__crumb-more';
+        more.textContent = CB_LABELS.crumbEllipsis;
+        more.title = crumbs
+          .slice(0, start)
+          .map((c) => c.label)
+          .join(` ${CB_LABELS.crumbSeparator} `);
+        more.addEventListener('click', () => this._navigate(hidden.path));
+        el.appendChild(more);
+        addSep();
+      }
+
+      for (let i = start; i < crumbs.length; i += 1) {
+        if (i > start) addSep();
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'hud-cb__crumb-btn';
+        btn.textContent = crumbs[i].label;
+        btn.addEventListener('click', () => this._navigate(crumbs[i].path));
+        el.appendChild(btn);
+      }
+    };
+
+    let start = 0;
+    draw(0);
+    if (el.clientWidth <= 0) return;
+    while (el.scrollWidth > el.clientWidth + 1 && start < crumbs.length - 1) {
+      start += 1;
+      draw(start);
+    }
   }
 
   _renderTree() {
@@ -473,13 +558,24 @@ export class ContentBrowserPanel {
     const title = document.createElement('span');
     title.textContent = CB_LABELS.categories;
 
-    const allSelected = this._activeFilters.size === this.categories.length;
+    const activeCount = this.categories.filter((c) => this._activeFilters.has(c.id)).length;
+    const filterState =
+      activeCount === this.categories.length ? 'all' : activeCount === 0 ? 'none' : 'custom';
+    const stateLabels = {
+      all: CB_LABELS.filtersAll,
+      none: CB_LABELS.filtersNone,
+      custom: CB_LABELS.filtersCustom,
+    };
     const toggleAllBtn = document.createElement('button');
     toggleAllBtn.type = 'button';
-    toggleAllBtn.className = 'hud-cb__filters-reset';
-    toggleAllBtn.textContent = allSelected ? CB_LABELS.filtersNone : CB_LABELS.filtersAll;
+    toggleAllBtn.className = `hud-panel__control hud-cb__filters-state is-${filterState}`;
+    toggleAllBtn.textContent = stateLabels[filterState];
+    // Button is sized to the longest possible label so it never changes width.
+    const longestLabel = Math.max(...Object.values(stateLabels).map((l) => String(l).length));
+    toggleAllBtn.style.setProperty('--filters-state-ch', String(longestLabel + 2));
     toggleAllBtn.addEventListener('click', () => {
-      if (this._activeFilters.size === this.categories.length) {
+      // All -> None, None -> All, Custom -> All
+      if (filterState === 'all') {
         this._activeFilters.clear();
       } else {
         this._activeFilters = new Set(this.categories.map((c) => c.id));
@@ -755,6 +851,9 @@ export class ContentBrowserPanel {
       clearTimeout(this._scaleDebounceTimer);
       this._scaleDebounceTimer = null;
     }
+    clearTimeout(this._manifestTimer);
+    this._breadcrumbObserver?.disconnect?.();
+    this._breadcrumbObserver = null;
     this._disposeMarquee?.();
     this._disposeMarquee = null;
     for (const u of this._unsubs) u?.();

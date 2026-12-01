@@ -130,6 +130,7 @@ export class UIManager {
       config: this.uiConfig,
     });
     this.viewportToolbarPanel.mount(this.container);
+    this.renderPipeline?.emitDepthState?.();
 
     this.pieMenuPanel = new PieMenuPanel({
       eventBus: this.eventBus,
@@ -291,6 +292,12 @@ export class UIManager {
         const nextTheme = payload.id ?? payload.themeId ?? this.themeManager?.activeThemeId;
         if (typeof nextTheme === 'string' && nextTheme.length > 0 && this.uiConfig.theme !== nextTheme) {
           this.uiConfig.theme = nextTheme;
+          this._emitSave();
+        }
+      }),
+      this.eventBus.on('settings:gizmoChanged', ({ snapGridSize } = {}) => {
+        if (Number.isFinite(snapGridSize) && this.uiConfig.gizmo?.snapGridSize !== snapGridSize) {
+          this.uiConfig.gizmo = { ...this.uiConfig.gizmo, snapGridSize };
           this._emitSave();
         }
       }),
@@ -525,7 +532,7 @@ export class UIManager {
     this.contentBrowserPanel?.applyConfig?.(merged.contentBrowser);
     this.editorPanel?.setVisible?.(Boolean(merged.panels.editorVisible));
     this.editorPanel?.applyConfig?.(merged.editorPanel);
-    this.editorPanel?.renderPanel?.applyConfig?.(merged);
+    this.editorPanel?.applyTabsConfig?.(merged);
     this.viewportGizmoPanel?.setVisible?.(Boolean(merged.panels.viewportGizmoVisible));
     this._applyUiScale(merged.uiScale.value / 100);
     this._syncDockOffsets(
@@ -547,6 +554,8 @@ export class UIManager {
         animations: { ...this.uiConfig.animations },
         panels: { ...this.uiConfig.panels },
         settingsPanel: { ...this.uiConfig.settingsPanel },
+        gizmo: { ...this.uiConfig.gizmo },
+        renderPanel: { ...this.uiConfig.renderPanel },
         editorPanel: { ...this.uiConfig.editorPanel },
         viewportGizmo: { ...this.uiConfig.viewportGizmo },
         pieMenu: structuredClone(this.uiConfig.pieMenu),

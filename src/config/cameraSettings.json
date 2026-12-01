@@ -8,21 +8,35 @@
     "minNear": 0.001,
     "fallbackPerspNear": 0.05,
     "minFar": 50,
-    "fallbackPerspFar": 2000,
-    "maxStandardFar": 100000,
+    "fallbackPerspFar": 1000,
+    "maxStandardFar": 10000,
     "infiniteFarThreshold": 1000000,
     "infinitePerspFar": 1000000000000,
     "minOrthoDepth": 2000,
-    "infiniteOrthoDepth": 1000000,
+    "infiniteOrthoDepth": 100000,
+    "maxOrthoDepth": 100000,
+    "orthoDepthPadding": 2.5,
     "minSwitchDistance": 0.5,
     "minOrthoHalfHeight": 0.25,
-    "initialPosition": { "x": 5, "y": 3.5, "z": 5 },
-    "initialTarget": { "x": 0, "y": 0, "z": 0 },
+    "initialPosition": {
+      "x": 5,
+      "y": 3.5,
+      "z": 5
+    },
+    "initialTarget": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
     "fovEpsilon": 0.001,
     "rollEpsilon": 0.0001,
-    "maxDt": 0.05
+    "maxDt": 0.05,
+    "minFov": 15,
+    "maxFov": 110,
+    "resetFovAction": "camera.zoomReset"
   },
   "surveyor": {
+    "zoomOnlyInFly": true,
     "moveSpeed": 10,
     "sprintMultiplier": 3.0,
     "slowMultiplier": 0.25,
@@ -47,7 +61,7 @@
     "defaultFocusDistance": 5,
     "focusSmoothSpeed": 12,
     "multiFocusRadiusMultiplier": 2.2,
-    "focusSnapEpsilonSq": 0.00001,
+    "focusSnapEpsilonSq": 1e-05,
     "fallbackPanDistance": 10,
     "rollRecoverySpeed": 10
   },

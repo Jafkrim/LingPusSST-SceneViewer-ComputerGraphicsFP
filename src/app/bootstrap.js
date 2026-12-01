@@ -15,6 +15,8 @@ import { LightingRig } from '@/rendering/lighting/lightingRig.js';
 import { TimeOfDaySystem } from '@/rendering/lighting/timeOfDaySystem.js';
 import { ViewportGuides } from '@/rendering/viewportGuides.js';
 import { RenderPipeline } from '@/rendering/renderPipeline.js';
+import { bindShadowFit } from '@/world/directionalShadowFit.js';
+import renderSettings from '@/config/renderSettings.json';
 import { PRStyle } from '@/rendering/styles/prStyle.js';
 import { BatchPoolManager } from '@/rendering/batching/batchPoolManager.js';
 import { ViewModeController } from '@/rendering/viewModes/index.js';
@@ -113,10 +115,11 @@ export function bootstrapApp() {
     aspect: engine.width / engine.height,
     config: {
       ...(initialCameraSettings?.camera ?? {}),
-      reversedZ: initialUiSettings.renderPanel?.reversedZ ?? defaultUiSettings.renderPanel.reversedZ,
+      reversedZ: renderSettings.renderer.reversedZ,
     },
   });
   engine.register('pawnManager', pawnManager, 20);
+  pawnManager.setSceneBoundsProvider(() => sceneManager.worldGroup);
 
   const controllerDeps = {
     manager: pawnManager,
@@ -144,6 +147,7 @@ export function bootstrapApp() {
   pawnManager.registerController('walk', walkController);
   pawnManager.setMode('surveyor');
 
+  bindShadowFit({ eventBus, provider: () => sceneManager.worldGroup });
   const lightingRig = new LightingRig({ scene: sceneManager.scene, sceneManager, eventBus });
   engine.register('lightingRig', lightingRig, 30);
 
@@ -167,6 +171,9 @@ export function bootstrapApp() {
     camera: pawnManager.camera,
     eventBus,
     viewportGuides,
+    config: {
+      reversedZ: renderSettings.renderer.reversedZ,
+    },
   });
   engine.register('renderPipeline', renderPipeline, 100);
 
@@ -232,6 +239,7 @@ export function bootstrapApp() {
     eventBus,
     selectionTool,
     sceneManager,
+    batchPool,
     inputManager,
     pawnManager,
     surveyorController,

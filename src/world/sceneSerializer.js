@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import worldSettings from '@/config/worldSettings.json';
 import presetSettings from '@/config/presetSettings.json';
-import { createPresetLight } from './presetLight.js';
+import { createPresetLight, syncLightTransform } from './presetLight.js';
 import { createPresetShape } from './presetShape.js';
 
 const LIGHT_NUMERIC_PROPS = ['distance', 'decay', 'angle', 'penumbra', 'width', 'height'];
@@ -338,7 +338,7 @@ export class SceneSerializer {
       light.castShadow = savedLight.castShadow;
     }
 
-    light.onBeforeRender?.();
+    syncLightTransform(light);
 
     const lightingParent =
       this.sceneManager.lightingGroup ??

@@ -62,7 +62,7 @@ public/
 ```
 
 ### 3. UI Theme Token Contract (`src/ui/themes/`)
-HUD components styled via modular stylesheets in `src/ui/styles/` (entry: `src/app/style.css`) and viewport guides/outlines in `src/rendering/` consume CSS custom properties applied at runtime by `ThemeManager` (`builtInDark.json`, `builtInLight.json`, or auto-discovered `.json` theme files in `src/ui/themes/`) instead of hardcoding hex or RGB values.
+HUD components styled via modular stylesheets in `src/ui/styles/` (entry: `src/app/style.css`) and viewport guides/outlines in `src/rendering/` consume CSS custom properties applied at runtime by `ThemeManager` (`themePresets/builtInDark.json`, `themePresets/builtInLight.json`, or any `.json` theme dropped into `src/ui/themes/themePresets/`, auto-discovered and listed A-Z) instead of hardcoding hex or RGB values.
 
 #### Color & Outline Tokens (Overridden by Themes)
 | Category | Token | Role & Usage | `builtInDark` | `builtInLight` |
@@ -102,6 +102,16 @@ HUD components styled via modular stylesheets in `src/ui/styles/` (entry: `src/a
 | | `--cb-cat-gltf` | JSON glTF (`.gltf`) category badge & card accent | `#06b6d4` | `#0e7490` |
 | | `--cb-cat-binary` | glTF binary buffer (`.bin`) category badge & card accent | `#64748b` | `#475569` |
 | | `--cb-cat-texture` | Strict texture (`.png`, `.jpg`, `.jpeg`, `.webp`, `.tga`) badge & card accent | `#ef4444` | `#dc2626` |
+| **Scrollbars** | `--scrollbar-track` | Scrollbar track background | `#232323` | `#e2e8f0` |
+| | `--scrollbar-thumb` | Scrollbar thumb | `#4a4a4a` | `#94a3b8` |
+| | `--scrollbar-thumb-hover` | Scrollbar thumb hover | `#606060` | `#64748b` |
+| **Checkboxes** | `--check-bg` | Unchecked checkbox fill | `#383838` | `#ffffff` |
+| | `--check-border` | Checkbox border | `#5a5a5a` | `#94a3b8` |
+| | `--check-active-bg` | Checked / mixed (`−`) checkbox fill | `#4772b3` | `#2563eb` |
+| | `--check-mark` | Check / mixed mark colour | `#ffffff` | `#ffffff` |
+| **Toggles & Sliders** | `--toggle-track` | Slider track / inactive toggle track | `#474747` | `#cbd5e1` |
+| | `--toggle-track-active` | Slider fill / active toggle | `#4772b3` | `#2563eb` |
+| | `--toggle-thumb` | Slider thumb | `#e6e6e6` | `#ffffff` |
 | **Selection** | `--selection-outline` | Screen-space silhouette outline color (`RenderPipeline`) | `#ff8000` | `#ffff00` |
 | | `--selection-outline-width` | Screen-space silhouette outline thickness in pixels | `3.0` | `3.0` |
 
@@ -160,6 +170,16 @@ Custom themes use a declarative **JSON** schema so external palettes can be vali
     "--cb-cat-gltf": "#06b6d4",
     "--cb-cat-binary": "#64748b",
     "--cb-cat-texture": "#ef4444",
+    "--scrollbar-track": "#232323",
+    "--scrollbar-thumb": "#4a4a4a",
+    "--scrollbar-thumb-hover": "#606060",
+    "--check-bg": "#383838",
+    "--check-border": "#5a5a5a",
+    "--check-active-bg": "#4772b3",
+    "--check-mark": "#ffffff",
+    "--toggle-track": "#474747",
+    "--toggle-track-active": "#4772b3",
+    "--toggle-thumb": "#e6e6e6",
     "--selection-outline": "#ff8000",
     "--selection-outline-width": "3.0",
     "--radius-sm": "3px",
@@ -248,7 +268,7 @@ src/rendering/
 │   ├── viewModeController.js          # Connects keybinds/toolbar view:setMode events to registered strategies and ViewModeRegistry.
 │   └── viewModeRegistry.js            # Maps view mode IDs/actions from viewModes.json to pluggable diagnostic strategies.
 ├── gizmoGuides.js                     # Renders screen-space-scaled 3D Translate, Rotate, and Scale gizmo handles with theme-driven axis colors.
-├── renderPipeline.js                  # Manages WebGLRenderer (with EXT_clip_control Reversed-Z support), active style, selection outline pass, ViewModeController hooks, and telemetry.
+├── renderPipeline.js                  # Manages WebGLRenderer (live Reversed-Z/Standard-Z switching via `depth/depthModeController.js`, EXT_clip_control), active style, selection outline pass, ViewModeController hooks, and telemetry.
 └── viewportGuides.js                  # Renders infinite shader floor/ortho grids and world XYZ axes using theme tokens, excluded from scene saves.
 ```
 
@@ -271,25 +291,26 @@ src/ui/
 │   │   ├── browserDragSource.js
 │   │   ├── browserEntries.js
 │   │   └── browserMarquee.js
-│   ├── inspectorSections/                 # Modular sub-sections auto-discovered inside InspectorPanel
-│   │   ├── lightSection.js                # Edits light color, intensity, attenuation range, spotlight cone/penumbra, area dimensions, and shadow casting.
-│   │   └── transformSection.js            # UE5-style Location/Rotation/Scale rows with axis scrubbers, uniform scale lock, light scale lock, and per-row reset.
-│   ├── renderSections/                    # Modular sub-sections auto-discovered inside RenderPanel
-│   │   ├── depthBufferSection.js          # Toggles hardware Reversed-Z logarithmic depth buffering.
-│   │   └── viewportGuidesSection.js       # Toggles viewport grid and world XYZ axes visibility.
+│   ├── editorTabs/                        # Auto-discovered EditorPanel tabs (drop in a module exporting `tabId` + `createTab`), listed A-Z
+│   │   ├── inspectorPanel.js              # Inspector tab: auto-discovers and renders modular property sections for the active selection.
+│   │   ├── renderPanel.js                 # Render tab: hosts collapsible render sections.
+│   │   ├── inspectorSections/             # Sections auto-discovered inside InspectorPanel (A-Z)
+│   │   │   ├── lightSection.js            # Edits light color, intensity, attenuation range, spotlight cone/penumbra, area dimensions, and shadow casting.
+│   │   │   └── transformSection.js        # UE5-style Location/Rotation/Scale rows with axis scrubbers, uniform scale lock, light scale lock, and per-row reset.
+│   │   └── renderSections/                # Sections auto-discovered inside RenderPanel (A-Z)
+│   │       ├── depthBufferSection.js      # Toggles Reversed-Z / Standard-Z live (no restart). Defaults to Reversed-Z every launch and new scene unless unsupported.
+│   │       └── viewportGuidesSection.js   # Toggles viewport grid and world XYZ axes visibility.
 │   ├── settingSections/                   # Modular sub-sections auto-discovered inside SettingsPanel
 │   │   ├── appearanceSection.js           # Controls active UI theme and global UI scale (80%–160%).
 │   │   ├── contentBrowserSection.js       # Toggles per-format thumbnail previews (GLB, GLTF, Prefabs, HDR, EXR, Textures).
 │   │   └── keybindsSection.js             # Displays and captures custom keyboard/mouse shortcut rebindings with reset support.
 │   ├── shared/                            # Reusable HUD helpers shared across panels
 │   │   ├── domHelpers.js                  # Shared editable-target detection, browser zoom, UI scale, HUD rect conversion, and selection lock helpers.
-│   │   └── sectionHost.js                 # Shared section auto-discovery sorter and collapsible group builder for Inspector/Render/Settings.
+│   │   └── sectionHost.js                 # Shared `SectionHost`: A-Z section auto-discovery, lifecycle, and collapsible group builder for Inspector/Render/Settings.
 │   ├── contentBrowserPanel.js             # Content drawer with hierarchy tree, category filters, relevance search, thumbnails, and drag-to-place.
 │   ├── editorPanel.js                     # Docked right-side panel hosting the resizable Hierarchy tree and tabbed Inspector / Render panes.
 │   ├── hierarchyPanel.js                  # Scene outliner tree displaying Lighting & World entities with multi-selection and double-click inline rename.
-│   ├── inspectorPanel.js                  # Auto-discovers and renders modular property sections for the active selection.
 │   ├── pieMenuPanel.js                    # Config-driven radial pie menus (Tab for panels, ` for camera projection).
-│   ├── renderPanel.js                     # Hosts collapsible render sections (depth buffer, viewport guides).
 │   ├── settingsPanel.js                   # Centered modal managing UI appearance, Content Browser preview formats, and keybinds.
 │   ├── statsPanel.js                      # Displays real-time FPS, frame time, GPU time, draw calls, triangles, GPU, and GLSL versions.
 │   ├── viewportGizmoPanel.js              # Non-interactive top-right 3D axis orientation indicator using theme tokens.
@@ -297,6 +318,7 @@ src/ui/
 ├── styles/                                # Modular CSS stylesheets strictly backed by CSS custom properties
 │   ├── animations.css
 │   ├── contentBrowser.css
+│   ├── controls.css
 │   ├── editor.css
 │   ├── layout.css
 │   ├── pieMenu.css
@@ -305,9 +327,10 @@ src/ui/
 │   ├── tokens.css
 │   └── toolbar.css
 ├── themes/                                # Built-in theme presets and runtime JSON theme manager
-│   ├── builtInDark.json                   # Built-in dark CSS token preset.
-│   ├── builtInLight.json                  # Built-in light CSS token preset.
-│   └── themeManager.js                    # Discovers, switches, installs, and uninstalls JSON themes via CSS variables.
+│   ├── themePresets/                      # Every JSON here is auto-discovered as a theme
+│   │   ├── builtInDark.json               # Built-in dark CSS token preset.
+│   │   └── builtInLight.json              # Built-in light CSS token preset.
+│   └── themeManager.js                    # Discovers `themePresets/`, switches, installs, and uninstalls JSON themes via CSS variables.
 ├── uiConfigNormalizer.js                  # Normalizes UI scale, merges pie menus, and resets session-transient HUD state on startup/load.
 └── uiManager.js                           # Mounts HUD panels, coordinates panel animations/docking, and bridges UI events.
 ```
@@ -316,23 +339,25 @@ src/ui/
 Stateless helper functions reused across modules:
 ```text
 src/utils/
+├── keyLabels.js        # Formats key combos for display (`AltLeft+KeyN` → `Alt+N`) and matches pointer chords.
 ├── bvhSetup.js         # Installs Three-mesh-BVH accelerated raycast prototype extensions cleanly.
 ├── disposal.js         # Stateless recursive helpers for disposing Three.js geometries, materials, and textures.
 ├── math.js             # Pure math helpers (`clamp`, `lerp`, `inverseLerp`, `easeOutCubic`, `roundToPrecision`, `wrap`, angle helpers).
 ├── numericScrubber.js  # Reusable UE5-style horizontal pointer-lock numeric drag scrubber for inputs and axis tags.
 ├── object.js           # Plain-object predicates and deep config merge helpers (`isPlainObject`, `deepMerge`).
-├── sceneName.js        # Collision-free entity display naming helper across SceneManager hierarchies.
+├── sceneName.js        # Collision-free entity naming (`Name`, `Name.1`, `Name.2`, …) across SceneManager hierarchies.
 └── themeColors.js      # Runtime CSS theme variable readers (`readThemeToken`, `readThemeColor`, `readThemeNumber`).
 ```
 
 #### Scene & Spatial Management (`src/world/`)
 ```text
 src/world/
-├── presetLight.js      # Factory constructors for PointLight, SpotLight, DirectionalLight, and RectAreaLight with 3-axis ZXY aim sync and locked scale.
+├── presetLight.js      # Factory constructors for PointLight, SpotLight, DirectionalLight, and RectAreaLight with UE5-style YXZ rotation, configurable per-type `aimLocalDirection` (so all 3 axes steer directional lights), scene-fitted directional shadow frustum (`directionalShadowFit.js`), and locked scale.
 ├── presetShape.js      # Factory constructors for exact 1m geometric primitives (Cube, Sphere, Cylinder, Plane, Cone, Torus).
 ├── presetSpawner.js    # Handles `scene:spawnPresetLight` & `scene:spawnPresetShape` toolbar triggers with collision-free naming.
 ├── sceneManager.js     # Owns the active scene graph (Lighting & World groups), entity lifecycle, duplication, multi-selection, backdrop sync, and material caching.
 ├── sceneSerializer.js  # Serializes and restores .scene.json layouts and spawns .glb/.gltf/.prefab.json entities.
+├── surfaceSnap.js      # Shared surface/vertex snapping helpers used by PlacementTool and TransformTool.
 └── spatialIndex.js     # Builds and maintains BVH acceleration structures (including BatchedMesh colliders) for fast raycasting, snapping, and collision.
 ```
 
@@ -382,10 +407,11 @@ All camera controllers, viewport tools, and UI panels query **logical action IDs
 | | `view.mode.5` | `8` | Switch viewport view mode to **Reflection**. |
 | | `view.mode.6` | `9` | Switch viewport view mode to **Collision**. |
 | **Transform Gizmo** | `gizmo.none` | `Q` | Hides transform gizmo handles when `RMB` fly is not held (**Surveyor** mode). |
-| | `gizmo.translate` | `W` | Activates Location (Translate) gizmo when `RMB` fly is not held (**Surveyor** mode). |
+| | `gizmo.translate` | `W` | Activates Locate gizmo when `RMB` fly is not held (**Surveyor** mode). |
 | | `gizmo.rotate` | `E` | Activates Rotation gizmo when `RMB` fly is not held (**Surveyor** mode). |
 | | `gizmo.scale` | `R` | Activates Scale gizmo when `RMB` fly is not held (**Surveyor** mode). |
-| | `gizmo.toggleSpace` | `0` | Toggles gizmo coordinate space between **Global** and **Local**. |
+| | `gizmo.snapGrid` | `Ctrl` (hold) | While dragging a Locate handle, snaps movement to steps of the **Snap Grid Multiplier** (Settings → Gizmo, default `0.01` m). The centre handle snaps onto other objects' surfaces and vertices only (no ground snapping). |
+| | `gizmo.toggleSpace` | `T` | Toggles gizmo coordinate space between **Global** and **Local**. |
 | | `gizmo.duplicate` | `Shift + LMB Drag` | Clones selected entities in place when dragging a gizmo handle. |
 | **Surveyor Orbit** | `camera.orbit.modifier` | `Alt` | Activates Orbit manipulation when `RMB` fly is not active. |
 | | `camera.orbit.rotate` | `Alt + LMB Drag` | When an object is selected, hides/locks cursor and orbits around the target; does nothing when unselected. |
@@ -400,10 +426,13 @@ All camera controllers, viewport tools, and UI panels query **logical action IDs
 | | `camera.moveUp` | `E` | Ascends vertically (**Surveyor Fly**) or thrusts along local rotor up-vector (**Drone**). |
 | | `camera.moveDown` | `Q` | Descends vertically (**Surveyor Fly**) or thrusts downward along local rotor up-vector (**Drone**). |
 | | `camera.zoomIn` | `C` | Zooms in by narrowing camera FOV (`fovZoomSpeed`); recovers to `defaultFov` on release (held while in **Surveyor Fly**). |
+| | `camera.projection.toggle` | `Y` | Toggles **Perspective** / **Orthographic** camera projection. |
 | | `camera.zoomOut` | `Z` | Zooms out by widening camera FOV (`fovZoomSpeed`); recovers to `defaultFov` on release (held while in **Surveyor Fly**). |
 | | `camera.jump` | `Space` | Jumps when grounded (**Walk** mode only). |
 | | `camera.sprint` | `Shift` | Applies per-mode `sprintMultiplier` to movement speed (and Surveyor pan/dolly speed) while held. |
 | | `camera.slow` | `Alt` | Applies per-mode `slowMultiplier` to movement speed while held. |
+| **Selection** | `selection.additive` | `Ctrl` | Modifier for additive (toggle) selection in the viewport and Hierarchy. |
+| | `selection.range` | `Shift + LMB` | Hierarchy: selects every row between the last clicked row and the clicked row. |
 | **Viewport Tools** | `tool.select` | `LMB` | Raycasts and selects mesh via `selectionTool.js` in **Surveyor** (`Ctrl/Cmd + LMB` for multi-select), or re-locks cursor in **Drone**/**Walk**. |
 | | `tool.measure` | `M` | Toggles two-point surface distance tool (`measurementTool.js`). |
 | | `tool.sectionCut` | `X` | Toggles interactive clipping plane (`sectionCutTool.js`, **Surveyor** mode only). |

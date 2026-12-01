@@ -33,6 +33,8 @@ export class GizmoGuides {
       this._modeGroups.scale
     );
 
+    this._tmpVec = new THREE.Vector3();
+    this._tmpDir = new THREE.Vector3();
     this._pickables = [];
     this._handleMeshes = new Map();
     this._hoveredHandle = null;
@@ -161,6 +163,7 @@ export class GizmoGuides {
       this._makeMat(this._colors.center, this.config.centerSphereOpacity)
     );
     this._registerPart(tGroup, centerSphere, 'XYZ', this.config.centerSphereOpacity);
+    this._registerCenterHitProxy(tGroup);
 
     // 2. Rotate
     const rGroup = this._modeGroups.rotate;
@@ -202,6 +205,7 @@ export class GizmoGuides {
       this._makeMat(this._colors.center, this.config.rotateBallOpacity)
     );
     this._registerPart(rGroup, freeBall, 'XYZ', this.config.rotateBallOpacity);
+    this._registerCenterHitProxy(rGroup);
 
     // 3. Scale
     const sGroup = this._modeGroups.scale;
@@ -215,6 +219,17 @@ export class GizmoGuides {
       this._makeMat(this._colors.center, this.config.centerSphereOpacity)
     );
     this._registerPart(sGroup, centerCube, 'XYZ', this.config.centerSphereOpacity);
+    this._registerCenterHitProxy(sGroup);
+  }
+
+  /** Oversized invisible sphere so the central free-transform handle is easy to hit from any angle. */
+  _registerCenterHitProxy(group) {
+    const radius = Number(GEOM_CFG.centerHitRadius ?? GEOM_CFG.centerSphereRadius * 2);
+    const proxy = new THREE.Mesh(
+      new THREE.SphereGeometry(radius, 12, 12),
+      this._makeMat(this._colors.center, this.config.hitProxyOpacity)
+    );
+    this._registerPart(group, proxy, 'XYZ', this.config.hitProxyOpacity);
   }
 
   syncThemeColors() {
@@ -269,7 +284,28 @@ export class GizmoGuides {
     return this._pickables.filter((m) => m.parent === this._modeGroups[this._mode]);
   }
 
-  updateTransform(targetObj, _camera, space = 'global') {
+  /** World-units-per-gizmo-unit so the gizmo keeps a constant on-screen size at any distance. */
+  _computeScreenSpaceScale(camera) {
+    const cfg = this.config.screenSpace ?? GIZMO_CFG.screenSpace ?? {};
+    if (!camera || cfg.enabled === false) return null;
+
+    let worldHeight;
+    if (camera.isOrthographicCamera) {
+      worldHeight = Math.abs(camera.top - camera.bottom) / Math.max(camera.zoom, 1e-6);
+    } else if (camera.isPerspectiveCamera) {
+      camera.getWorldDirection(this._tmpDir);
+      this._tmpVec.copy(this.root.position).sub(camera.position);
+      const depth = Math.max(this._tmpVec.dot(this._tmpDir), Number(cfg.minDepth ?? 0.001));
+      worldHeight = 2 * depth * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+    } else {
+      return null;
+    }
+
+    const fraction = Number(cfg.heightFraction ?? 0.16);
+    return worldHeight * fraction;
+  }
+
+  updateTransform(targetObj, camera, space = 'global') {
     if (!targetObj || this._mode === 'none') {
       this.root.visible = false;
       return;
@@ -285,7 +321,8 @@ export class GizmoGuides {
       this.root.quaternion.identity();
     }
 
-    const baseSize = Number(this.config.size ?? GIZMO_CFG.size);
+    const screenScale = this._computeScreenSpaceScale(camera);
+    const baseSize = screenScale ?? Number(this.config.size ?? GIZMO_CFG.size);
     this.root.scale.setScalar(baseSize);
   }
 

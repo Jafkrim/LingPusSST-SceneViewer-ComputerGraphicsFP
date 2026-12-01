@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import renderSettings from '@/config/renderSettings.json';
 import { SelectionOutlinePass } from './passes/selectionOutlinePass.js';
+import { DepthModeController } from './depth/depthModeController.js';
 
 const RENDERER_CFG = renderSettings.renderer;
 const TELEMETRY_CFG = renderSettings.telemetry;
@@ -26,11 +27,16 @@ export class RenderPipeline {
 
     const mergedCfg = { ...RENDERER_CFG, ...config };
 
+    // The renderer is always created reversed-capable (three ignores it when EXT_clip_control is missing);
+    // the active mode is then driven live by DepthModeController, so toggling never needs a restart.
+    this._requestedReversedZ = Boolean(mergedCfg.reversedZ);
+
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
       antialias: mergedCfg.antialias,
       powerPreference: mergedCfg.powerPreference,
       stencil: mergedCfg.stencil,
+      reversedDepthBuffer: true,
     });
 
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -38,9 +44,12 @@ export class RenderPipeline {
     this.renderer.shadowMap.type =
       SHADOW_TYPE_MAP[mergedCfg.shadowType] ?? THREE.PCFShadowMap;
 
-    this._supportsReversedZ = Boolean(this.renderer.extensions?.has?.('EXT_clip_control'));
-    this._reversedZ = false;
-    this.setReversedZ(Boolean(mergedCfg.reversedZ));
+    this._depthMode = new DepthModeController(this.renderer);
+    this._supportsReversedZ = this._depthMode.supported;
+    this._reversedZ = this._depthMode.apply(this._requestedReversedZ, {
+      cameras: [this.camera],
+      scene: this.scene,
+    });
 
     this.composer = null;
     this._styles = new Map();
@@ -51,6 +60,7 @@ export class RenderPipeline {
 
     this._outlinePass = new SelectionOutlinePass();
     this._unsubs = this._bindEvents();
+    this._emitReversedZState();
   }
 
   _bindEvents() {
@@ -65,7 +75,7 @@ export class RenderPipeline {
           this.renderer.shadowMap.needsUpdate = true;
         }
         if (typeof settings.reversedZ === 'boolean') {
-          this.setReversedZ(settings.reversedZ);
+          this.requestReversedZ(settings.reversedZ);
         }
       }),
       this.eventBus.on('render:setStyle', ({ id } = {}) => {
@@ -77,47 +87,35 @@ export class RenderPipeline {
     ];
   }
 
-  setReversedZ(enabled) {
-    const next = Boolean(enabled) && this._supportsReversedZ;
-    if (this._reversedZ === next && this.renderer.capabilities.reverseDepthBuffer === next) {
-      return;
-    }
-    this._reversedZ = next;
-    this.renderer.capabilities.reverseDepthBuffer = next;
+  get reversedZ() {
+    return this._reversedZ;
+  }
 
-    const gl = this.renderer.getContext();
-    const clipExt = this.renderer.extensions?.get?.('EXT_clip_control');
-    if (clipExt && gl) {
-      clipExt.clipControlEXT(
-        clipExt.LOWER_LEFT_EXT,
-        next ? clipExt.ZERO_TO_ONE_EXT : clipExt.NEGATIVE_ONE_TO_ONE_EXT
-      );
-    }
-
-    const depthBuf = this.renderer.state.buffers.depth;
-    depthBuf.setReversed(next);
-    if (!next) {
-      depthBuf.setFunc(THREE.LessEqualDepth);
-      depthBuf.setClear(1);
-      if (gl) {
-        gl.depthFunc(gl.LEQUAL);
-        gl.clearDepth(1.0);
-      }
-    }
-    this.renderer.state.reset();
-
-    this.camera?.updateProjectionMatrix?.();
-
-    this.scene.traverse((obj) => {
-      const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
-      for (const mat of mats) {
-        mat.needsUpdate = true;
-      }
+  /**
+   * Applies the desired depth mode immediately. Only if this three build cannot switch live is the
+   * mismatch reported as `pendingRestart` for the UI to surface.
+   */
+  requestReversedZ(enabled) {
+    this._requestedReversedZ = Boolean(enabled);
+    this._reversedZ = this._depthMode.apply(this._requestedReversedZ, {
+      cameras: [this.camera],
+      scene: this.scene,
     });
+    this._emitReversedZState();
+  }
 
+  /** Re-broadcasts the live depth state, e.g. for UI panels created after the pipeline. */
+  emitDepthState() {
+    this._emitReversedZState();
+  }
+
+  _emitReversedZState() {
+    const effectiveRequest = this._requestedReversedZ && this._supportsReversedZ;
     this.eventBus.emit('render:reversedZChanged', {
       reversedZ: this._reversedZ,
+      requested: effectiveRequest,
       supported: this._supportsReversedZ,
+      pendingRestart: effectiveRequest !== this._reversedZ,
     });
   }
 
@@ -161,6 +159,7 @@ export class RenderPipeline {
   }
 
   update(dt, ctx) {
+    this._depthMode.syncCamera(this.camera, this._reversedZ);
     this._activeStyle?.update?.(dt, ctx);
     this.eventBus.emit('render:beforeFrame', ctx);
 
@@ -173,6 +172,11 @@ export class RenderPipeline {
     }
 
     this.viewModeController?.afterRender?.(ctx);
+
+    if (this._depthMode.verifyAfterRender(this.camera, this._reversedZ, { scene: this.scene })) {
+      this._reversedZ = true;
+      this._emitReversedZState();
+    }
 
     // Capture main scene render stats BEFORE the selection silhouette pass resets renderer.info
     const renderInfo = this.renderer.info.render;

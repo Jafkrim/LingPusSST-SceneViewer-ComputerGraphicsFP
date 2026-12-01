@@ -41,6 +41,11 @@
     "hoverOpacity": 0.92,
     "hitProxyOpacity": 0.001,
     "hitProxyCutoff": 0.01,
+    "screenSpace": {
+      "enabled": true,
+      "heightFraction": 0.16,
+      "minDepth": 0.001
+    },
     "centerSphereOpacity": 0.95,
     "rotateBallOpacity": 0.85,
     "geometry": {
@@ -59,6 +64,7 @@
       "planeSize": 0.24,
       "planeOffset": 0.24,
       "centerSphereRadius": 0.095,
+      "centerHitRadius": 0.2,
       "centerSphereSegments": 16,
       "torusRadius": 0.86,
       "torusTube": 0.022,

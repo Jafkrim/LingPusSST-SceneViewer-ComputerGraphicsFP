@@ -68,6 +68,9 @@
   "camera.zoomOut": [
     "KeyZ"
   ],
+  "camera.zoomReset": [
+    "KeyX"
+  ],
   "camera.jump": [
     "Space"
   ],
@@ -82,6 +85,9 @@
   ],
   "selection.additive": [
     "ControlLeft"
+  ],
+  "selection.range": [
+    "ShiftLeft+Mouse0"
   ],
   "scene.delete": [
     "Delete"
@@ -108,7 +114,13 @@
     "KeyR"
   ],
   "gizmo.toggleSpace": [
-    "Digit0"
+    "KeyT"
+  ],
+  "gizmo.snapGrid": [
+    "ControlLeft"
+  ],
+  "camera.projection.toggle": [
+    "KeyY"
   ],
   "gizmo.duplicate": [
     "ShiftLeft"

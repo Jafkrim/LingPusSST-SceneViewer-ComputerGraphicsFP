@@ -82,12 +82,61 @@ export class PawnManager {
     this._activeMode = null;
 
     this._unsubs = this._bindEvents();
+    this.eventBus.on('scene:changed', () => {
+      this._boundsDirty = true;
+    });
+    this.eventBus.on('entity:transformUpdated', () => {
+      this._boundsDirty = true;
+    });
   }
 
+  /**
+   * Half-depth of the orthographic volume. Orthographic depth is linear, so a huge range only wastes
+   * precision (z-fighting / vanishing meshes). It is fitted to the scene and capped by the far plane.
+   */
   _computeOrthoDepth(far) {
-    return Number.isFinite(far)
+    const cap = Number.isFinite(far)
       ? Math.max(this._camCfg.minOrthoDepth, far)
       : this._camCfg.infiniteOrthoDepth;
+    const maxDepth = this._camCfg.maxOrthoDepth ?? cap;
+    const fit = this._fitOrthoDepth ?? cap;
+    return Math.min(cap, maxDepth, Math.max(this._camCfg.minOrthoDepth, fit));
+  }
+
+  /** Lets the pawn fit its orthographic depth to the scene (`() => Object3D`). */
+  setSceneBoundsProvider(provider) {
+    this._boundsProvider = typeof provider === 'function' ? provider : null;
+    this._boundsDirty = true;
+  }
+
+  _refreshOrthoDepth(dt) {
+    if (this.projection !== 'orthographic' || !this._boundsProvider) return;
+
+    this._boundsTimer = (this._boundsTimer ?? 0) + dt;
+    if (this._boundsDirty && this._boundsTimer > 0.25) {
+      this._boundsTimer = 0;
+      this._boundsDirty = false;
+      const root = this._boundsProvider();
+      this._sceneSphere = this._sceneSphere ?? new THREE.Sphere();
+      const box = new THREE.Box3();
+      if (root) box.setFromObject(root);
+      if (box.isEmpty()) this._sceneSphere.set(new THREE.Vector3(), 0);
+      else box.getBoundingSphere(this._sceneSphere);
+    }
+
+    const sphere = this._sceneSphere;
+    const dist = sphere ? this.orthographicCamera.position.distanceTo(sphere.center) : 0;
+    const fit = ((sphere?.radius ?? 0) + dist) * (this._camCfg.orthoDepthPadding ?? 2.5);
+    const prev = this._fitOrthoDepth ?? 0;
+    // Only touch the projection when the fitted depth moved noticeably.
+    if (prev > 0 && Math.abs(fit - prev) / prev < 0.1) return;
+    this._fitOrthoDepth = fit;
+
+    const depth = this._computeOrthoDepth(this._perspFar);
+    if (Math.abs(this.orthographicCamera.far - depth) < 1e-3) return;
+    this.orthographicCamera.near = -depth;
+    this.orthographicCamera.far = depth;
+    this.orthographicCamera.updateProjectionMatrix();
   }
 
   _emitLensChanged() {
@@ -117,6 +166,8 @@ export class PawnManager {
           this.setMode('drone');
         } else if (action === 'camera.mode.walk') {
           this.setMode('walk');
+        } else if (action === 'camera.projection.toggle') {
+          this.setProjection(this.projection === 'perspective' ? 'orthographic' : 'perspective');
         }
       }),
       this.eventBus.on('pawn:setMode', ({ mode } = {}) => {
@@ -127,6 +178,9 @@ export class PawnManager {
       }),
       this.eventBus.on('camera:setViewPreset', ({ view } = {}) => {
         if (view) this.setViewPreset(view);
+      }),
+      this.eventBus.on('input:action:down', ({ action } = {}) => {
+        if (action === this._camCfg.resetFovAction) this.resetFov();
       }),
       this.eventBus.on('camera:updateLens', (patch = {}) => {
         this.updateLens(patch);
@@ -189,7 +243,8 @@ export class PawnManager {
       this.orthographicCamera.position.copy(prevCam.position);
       this.orthographicCamera.quaternion.copy(prevCam.quaternion);
       this.orthographicCamera.up.copy(prevCam.up);
-      const orthoDepth = Math.max(this._camCfg.minOrthoDepth, this.perspectiveCamera.far);
+      this._boundsDirty = true;
+      const orthoDepth = this._computeOrthoDepth(this._perspFar);
       this.orthographicCamera.near = -orthoDepth;
       this.orthographicCamera.far = orthoDepth;
       this.orthographicCamera.zoom = 1;
@@ -257,9 +312,23 @@ export class PawnManager {
     ctrl?._syncAngles?.();
   }
 
+  /** Single source of truth for FOV: shared by every controller mode and the toolbar. */
+  setFov(fov) {
+    if (!Number.isFinite(fov)) return;
+    const next = Math.min(this._camCfg.maxFov, Math.max(this._camCfg.minFov, fov));
+    if (Math.abs(next - this.perspectiveCamera.fov) <= this._camCfg.fovEpsilon) return;
+    this.perspectiveCamera.fov = next;
+    this.perspectiveCamera.updateProjectionMatrix();
+    this._emitLensChanged();
+  }
+
+  resetFov() {
+    this.setFov(this._defaultConfig.fov);
+  }
+
   updateLens({ fov, near, far } = {}) {
     if (typeof fov === 'number' && Number.isFinite(fov)) {
-      this.perspectiveCamera.fov = fov;
+      this.perspectiveCamera.fov = Math.min(this._camCfg.maxFov, Math.max(this._camCfg.minFov, fov));
     }
     if (typeof near === 'number' && Number.isFinite(near)) {
       this._perspNear = Math.max(this._camCfg.minNear, near);
@@ -341,6 +410,7 @@ export class PawnManager {
 
   update(dt, ctx) {
     this._activeController?.update?.(dt, ctx);
+    this._refreshOrthoDepth(dt);
   }
 
   dispose() {

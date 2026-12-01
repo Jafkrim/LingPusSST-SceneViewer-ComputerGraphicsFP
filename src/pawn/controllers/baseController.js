@@ -12,7 +12,6 @@ export class BaseController {
     this.eventBus = eventBus;
     this.active = false;
     this.config = {};
-    this._targetFov = null;
     this._yaw = 0;
     this._pitch = 0;
     this._roll = 0;
@@ -112,61 +111,24 @@ export class BaseController {
 
   activate() {
     this.active = true;
-    this._targetFov = this.config.defaultFov ?? this.camera.fov;
   }
 
   deactivate() {
     this.active = false;
   }
 
-  _updateFovZoom(dt, holdReturn = false) {
-    if (!this.camera?.isPerspectiveCamera) return;
-
-    const defaultFov = this.config.defaultFov ?? CAM_DEFAULTS.fov;
-    if (this._targetFov === null) {
-      this._targetFov = defaultFov;
-    }
+  /** Zoom keys nudge the shared FOV (owned by PawnManager); it persists across modes and never recovers. */
+  _updateFovZoom(dt, _holdReturn = false, allowInput = true) {
+    if (!this.camera?.isPerspectiveCamera || !allowInput) return;
 
     const zoomInAction = this.config.actions?.zoomIn ?? 'camera.zoomIn';
     const zoomOutAction = this.config.actions?.zoomOut ?? 'camera.zoomOut';
-
     const zoomIn = Boolean(this.inputManager.isActionActive(zoomInAction));
     const zoomOut = Boolean(this.inputManager.isActionActive(zoomOutAction));
+    if (zoomIn === zoomOut) return;
 
-    let rate = this.config.fovRecoverySpeed;
-
-    if (zoomIn && !zoomOut) {
-      this._targetFov = clamp(
-        this._targetFov - this.config.fovZoomSpeed * dt,
-        this.config.minFov,
-        this.config.maxFov
-      );
-      rate = this.config.fovZoomSpeed;
-    } else if (zoomOut && !zoomIn) {
-      this._targetFov = clamp(
-        this._targetFov + this.config.fovZoomSpeed * dt,
-        this.config.minFov,
-        this.config.maxFov
-      );
-      rate = this.config.fovZoomSpeed;
-    } else if (!holdReturn) {
-      this._targetFov = defaultFov;
-    }
-
-    const eps = CAM_DEFAULTS.fovEpsilon;
-    const diff = this._targetFov - this.camera.fov;
-    if (Math.abs(diff) > eps) {
-      if (rate <= 0) {
-        this.camera.fov = this._targetFov;
-      } else {
-        const blend = 1 - Math.exp(-rate * dt);
-        this.camera.fov += diff * blend;
-        if (Math.abs(this._targetFov - this.camera.fov) <= eps) {
-          this.camera.fov = this._targetFov;
-        }
-      }
-      this.camera.updateProjectionMatrix();
-    }
+    const delta = this.config.fovZoomSpeed * dt * (zoomIn ? -1 : 1);
+    this.manager.setFov(clamp(this.camera.fov + delta, this.config.minFov, this.config.maxFov));
   }
 
   // eslint-disable-next-line no-unused-vars

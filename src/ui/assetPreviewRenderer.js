@@ -114,6 +114,11 @@ export class AssetPreviewRenderer {
     this._cache.clear();
   }
 
+  /** Drops one cached thumbnail (e.g. after its file was removed) without touching the rest. */
+  invalidate(logicalPath) {
+    this._cache.delete(logicalPath);
+  }
+
   _ensureRenderer() {
     if (this._renderer) return;
 

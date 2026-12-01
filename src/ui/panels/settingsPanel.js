@@ -1,8 +1,5 @@
 import defaultUiSettings from '@/config/uiSettings.json';
-import {
-  collectSectionFactories,
-  makeSectionCollapsible,
-} from '@/ui/panels/shared/sectionHost.js';
+import { SectionHost } from '@/ui/panels/shared/sectionHost.js';
 import { isEditableElement } from '@/ui/panels/shared/domHelpers.js';
 
 const sectionModules = import.meta.glob('./settingSections/*.js', { eager: true });
@@ -81,25 +78,12 @@ export class SettingsPanel {
     const body = document.createElement('div');
     body.className = 'hud-panel__body hud-settings__body';
 
-    this._sections = collectSectionFactories(sectionModules, this.config).map(
-      ({ title, createSection }) => {
-        const instance = createSection({
-          eventBus: this.eventBus,
-          themeManager: this.themeManager,
-          config: this.config,
-        });
-        const collapseCtrl = instance?.el
-          ? makeSectionCollapsible(instance.el, { title, collapsed: true })
-          : null;
-        return { title, collapseCtrl, ...instance };
-      }
-    );
-
-    for (const section of this._sections) {
-      if (section.el) {
-        body.appendChild(section.el);
-      }
-    }
+    this._host = new SectionHost({
+      modules: sectionModules,
+      config: this.config,
+      deps: { eventBus: this.eventBus, themeManager: this.themeManager },
+    });
+    this._host.appendTo(body);
 
     this.el.append(header, body);
     this.backdropEl.appendChild(this.el);
@@ -137,15 +121,11 @@ export class SettingsPanel {
     this.closeBtn.title = panelCfg.closeTitle;
     this.closeBtn.setAttribute('aria-label', panelCfg.closeTitle);
 
-    for (const section of this._sections) {
-      section.applyConfig?.(nextConfig);
-    }
+    this._host.call('applyConfig', nextConfig);
   }
 
   render() {
-    for (const section of this._sections) {
-      section.render?.();
-    }
+    this._host.call('render');
   }
 
   mount(parent) {
@@ -154,15 +134,10 @@ export class SettingsPanel {
     this.setVisible(false);
   }
 
-  _collapseAllSections() {
-    for (const section of this._sections) {
-      section.collapseCtrl?.setCollapsed?.(true);
-    }
-  }
-
   setVisible(next) {
     this.visible = Boolean(next);
-    this._collapseAllSections();
+    this.eventBus?.emit?.('ui:settingsVisibilityChanged', { visible: this.visible });
+    this._host.collapseAll();
     this.backdropEl.style.display = this.visible ? 'flex' : 'none';
     this.el.style.display = this.visible ? 'flex' : 'none';
     if (this.visible) {
@@ -175,17 +150,12 @@ export class SettingsPanel {
   }
 
   setUiScale(percent) {
-    for (const section of this._sections) {
-      section.setUiScale?.(percent);
-    }
+    this._host.call('setUiScale', percent);
   }
 
   dispose() {
     window.removeEventListener('keydown', this._onWindowKeyDown, false);
-    for (const section of this._sections) {
-      section.dispose?.();
-    }
-    this._sections = [];
+    this._host.dispose();
     this.backdropEl.remove();
   }
 }

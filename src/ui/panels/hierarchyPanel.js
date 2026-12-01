@@ -1,4 +1,7 @@
 import toolSettings from '@/config/toolSettings.json';
+import defaultKeybinds from '@/config/keybinds.json';
+import { eventMatchesPointerCombo } from '@/utils/keyLabels.js';
+import { makeUniqueSceneName } from '@/utils/sceneName.js';
 
 const H_SETTINGS = toolSettings.hierarchyPanel;
 const EXCLUDED_HIERARCHY_NAMES = new Set(H_SETTINGS.excludedNames);
@@ -22,6 +25,13 @@ export class HierarchyPanel {
     this._expandedIds = new Set();
     this._autoExpandedRoots = new Set();
     this._selectedIds = new Set();
+    this._selectedOrder = [];
+    this._anchorObject = null;
+    this._rowObjects = [];
+    this._keybinds = {
+      'selection.additive': defaultKeybinds['selection.additive'],
+      'selection.range': defaultKeybinds['selection.range'],
+    };
 
     this.el = document.createElement('div');
     this.el.className = 'hud-ed__hierarchy';
@@ -40,7 +50,18 @@ export class HierarchyPanel {
 
     const onSelectionUpdated = (payload) => {
       this._selectedIds = extractSelectionIds(payload);
+      this._selectedOrder = Array.isArray(payload?.objects)
+        ? payload.objects
+        : payload?.object
+          ? [payload.object]
+          : [];
       this.render();
+    };
+
+    const applyKeybinds = (map = {}) => {
+      for (const key of Object.keys(this._keybinds)) {
+        if (Object.prototype.hasOwnProperty.call(map, key)) this._keybinds[key] = map[key];
+      }
     };
 
     this._unsubs = [
@@ -57,6 +78,10 @@ export class HierarchyPanel {
       this.eventBus?.on?.('scene:objectRemoved', () => this.render()),
       this.eventBus?.on?.('scene:selectionChanged', onSelectionUpdated),
       this.eventBus?.on?.('selection:changed', onSelectionUpdated),
+      this.eventBus?.on?.('settings:keybindsChanged', ({ keybinds } = {}) => applyKeybinds(keybinds)),
+      this.eventBus?.on?.('config:loaded', ({ fileName, data } = {}) => {
+        if (fileName === 'keybinds.json') applyKeybinds(data);
+      }),
     ].filter(Boolean);
   }
 
@@ -151,6 +176,41 @@ export class HierarchyPanel {
     ];
   }
 
+  _handleRowClick(e, node) {
+    const isRange = eventMatchesPointerCombo(this._keybinds['selection.range'], e);
+    const additiveCombo = this._keybinds['selection.additive'];
+    const isAdditive =
+      !isRange && (eventMatchesPointerCombo(additiveCombo, e) || Boolean(e.ctrlKey || e.metaKey));
+
+    if (isRange && !this._isContainerObject(node.object)) {
+      const rows = this._rowObjects;
+      const anchor =
+        this._anchorObject && rows.includes(this._anchorObject)
+          ? this._anchorObject
+          : [...this._selectedOrder].reverse().find((o) => rows.includes(o)) ?? null;
+      const from = anchor ? rows.indexOf(anchor) : -1;
+      const to = rows.indexOf(node.object);
+      if (from !== -1 && to !== -1) {
+        const [lo, hi] = from < to ? [from, to] : [to, from];
+        const rangeObjects = rows.slice(lo, hi + 1);
+        // Keep the clicked row last so it becomes the primary selection.
+        const ordered = to >= from ? rangeObjects : [...rangeObjects].reverse();
+        this._anchorObject = anchor;
+        this.eventBus?.emit?.('selection:requestSetSelection', {
+          objects: ordered,
+          additive: Boolean(e.ctrlKey || e.metaKey),
+        });
+        return;
+      }
+    }
+
+    this._anchorObject = this._isContainerObject(node.object) ? null : node.object;
+    this.eventBus?.emit?.('selection:requestSelect', {
+      object: node.object,
+      additive: isAdditive,
+    });
+  }
+
   _startInlineRename(textEl, node) {
     const obj = node.object;
     if (!obj) return;
@@ -164,8 +224,11 @@ export class HierarchyPanel {
     const finish = (commit) => {
       if (finished) return;
       finished = true;
-      const trimmed = input.value.trim();
-      if (commit && trimmed && trimmed !== obj.name) {
+      const requested = input.value.trim();
+      if (commit && requested && requested !== obj.name) {
+        const trimmed = this.sceneManager?.scene
+          ? makeUniqueSceneName(this.sceneManager.scene, requested, { exclude: obj })
+          : requested;
         obj.name = trimmed;
         if (obj.userData?.entityMeta) {
           obj.userData.entityMeta.name = trimmed;
@@ -208,6 +271,7 @@ export class HierarchyPanel {
       return;
     }
 
+    this._rowObjects = [];
     const renderBranch = (nodes, depth) => {
       for (const node of nodes) {
         const hasChildren = node.children.length > 0;
@@ -236,13 +300,11 @@ export class HierarchyPanel {
 
         row.append(caret, text);
 
-        row.addEventListener('click', (e) => {
-          const additive = Boolean(e.ctrlKey || e.metaKey);
-          this.eventBus?.emit?.('selection:requestSelect', {
-            object: node.object,
-            additive,
-          });
-        });
+        if (!this._isContainerObject(node.object)) {
+          this._rowObjects.push(node.object);
+        }
+
+        row.addEventListener('click', (e) => this._handleRowClick(e, node));
 
         row.addEventListener('dblclick', (e) => {
           e.stopPropagation();

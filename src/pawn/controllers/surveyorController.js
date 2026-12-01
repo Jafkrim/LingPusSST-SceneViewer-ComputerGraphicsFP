@@ -149,6 +149,7 @@ export class SurveyorController extends BaseController {
     this._listen('input:wheel', ({ deltaY = 0, ctrlKey = false, altKey = false } = {}) => {
       if (!this.active || this._isFlyActive() || this.gizmoDragging || deltaY === 0) return;
       if (!this.target) return;
+      if (this.camera.isPerspectiveCamera && !this._canZoom(false)) return;
 
       const isAltOrPinch = this._isOrbitModifierActive() || altKey || ctrlKey;
       if (!isAltOrPinch) return;
@@ -213,6 +214,11 @@ export class SurveyorController extends BaseController {
       (this.target && this.inputManager.isActionActive(a.orbitRotate)) ||
       this.inputManager.isActionActive(a.orbitPan)
     );
+  }
+
+  /** Perspective zoom (dolly, pinch, FOV keys) is fly-only when `zoomOnlyInFly` is configured. */
+  _canZoom(isFly) {
+    return isFly || !this.config.zoomOnlyInFly;
   }
 
   _isFlyActive() {
@@ -392,10 +398,10 @@ export class SurveyorController extends BaseController {
 
     const isFly = this._isFlyActive();
     this._updateFocusTransition(dt, isFly);
-    this._updateFovZoom(dt, isFly);
+    this._updateFovZoom(dt, isFly, this._canZoom(isFly));
 
     const pinchDelta = this.inputManager.delta?.pinch ?? 0;
-    if (!isFly && this.target && pinchDelta !== 0) {
+    if (!isFly && this.target && pinchDelta !== 0 && this._canZoom(isFly)) {
       const mult = this._getOrbitSpeedMultiplier();
       const stepFactor = Math.pow(
         this.config.dollySpeed,

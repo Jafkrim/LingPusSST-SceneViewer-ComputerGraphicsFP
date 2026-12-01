@@ -11,6 +11,21 @@ const MODIFIER_PAIR_LOOKUP = new Map(
   ])
 );
 
+// Discrete (press-once) actions match modifiers exactly so `Ctrl+Q` never also fires a plain `Q` binding.
+const EXACT_MODIFIER_ACTION_PREFIXES = Object.freeze([
+  'gizmo.',
+  'scene.',
+  'ui.',
+  'view.mode.',
+  'camera.mode.',
+  'camera.projection.',
+]);
+
+function getModifierFamily(code) {
+  const match = /^(Control|Alt|Shift|Meta)(Left|Right)?$/.exec(String(code ?? ''));
+  return match ? match[1] : null;
+}
+
 const INTERCEPTED_STANDALONE_CODES = new Set([
   'AltLeft',
   'AltRight',
@@ -52,9 +67,39 @@ export class InputManager {
     this._hasPointerPos = false;
     this._abortController = new AbortController();
     this._unsubs = [];
+    this._suspended = false;
 
     this.setKeybinds(keybinds);
     this._bindEvents();
+    this._unsubs.push(
+      this.eventBus?.on?.('ui:settingsVisibilityChanged', ({ visible } = {}) => {
+        this.setSuspended(Boolean(visible));
+      })
+    );
+  }
+
+  /**
+   * While suspended (e.g. a modal dialog is open) no keyboard / pointer / wheel input reaches the
+   * engine or viewport. Held keys and buttons are released so nothing stays "stuck" on resume.
+   */
+  setSuspended(next) {
+    const value = Boolean(next);
+    if (this._suspended === value) return;
+    this._suspended = value;
+    if (!value) return;
+
+    this.keysDown.clear();
+    this.buttonsDown.clear();
+    this._activeTouches.clear();
+    this._lastPinchDistance = null;
+    this._hasPointerPos = false;
+    this.setCursorHidden(false);
+    if (document.pointerLockElement) document.exitPointerLock?.();
+    this._evaluateActions(null, null);
+  }
+
+  get isSuspended() {
+    return this._suspended;
   }
 
   get isPointerLocked() {
@@ -165,9 +210,27 @@ export class InputManager {
     const combos = this._actionBindings.get(action);
     if (!combos) return false;
     for (const codes of combos) {
-      if (this.areAllCodesDown(codes)) return true;
+      if (this.areAllCodesDown(codes) && this._modifiersAllowed(action, codes)) return true;
     }
     return false;
+  }
+
+  _modifiersAllowed(action, codes) {
+    if (!EXACT_MODIFIER_ACTION_PREFIXES.some((prefix) => action.startsWith(prefix))) return true;
+    const hasPrimary = codes.some((code) => !getModifierFamily(code));
+    if (!hasPrimary) return true;
+
+    const required = new Set(codes.map(getModifierFamily).filter(Boolean));
+    const held = new Set();
+    for (const code of this.keysDown) {
+      const family = getModifierFamily(code);
+      if (family) held.add(family);
+    }
+    if (required.size !== held.size) return false;
+    for (const family of required) {
+      if (!held.has(family)) return false;
+    }
+    return true;
   }
 
   isAnyActionActive(actions = []) {
@@ -185,7 +248,9 @@ export class InputManager {
     };
 
     for (const [action, combos] of this._actionBindings.entries()) {
-      const matched = combos.some((codes) => this.areAllCodesDown(codes));
+      const matched = combos.some(
+        (codes) => this.areAllCodesDown(codes) && this._modifiersAllowed(action, codes)
+      );
       const wasActive = this._activeActions.has(action);
 
       if (matched && !wasActive) {
@@ -316,6 +381,7 @@ export class InputManager {
     }
 
     window.addEventListener('keydown', (e) => {
+      if (this._suspended) return;
       if (this._shouldInterceptKeyEvent(e)) {
         e.preventDefault();
       }
@@ -341,6 +407,7 @@ export class InputManager {
     }, { capture: true, passive: false, signal });
 
     window.addEventListener('keyup', (e) => {
+      if (this._suspended) return;
       if (this._shouldInterceptKeyEvent(e)) {
         e.preventDefault();
       }
@@ -367,6 +434,7 @@ export class InputManager {
 
     // Window-level pointerdown so transparent HUD overlays never block viewport controls
     window.addEventListener('pointerdown', (e) => {
+      if (this._suspended) return;
       if (this._isInteractiveUI(e.target) && this.buttonsDown.size === 0) return;
 
       e.preventDefault();
@@ -395,6 +463,7 @@ export class InputManager {
     }, { capture: true, signal });
 
     window.addEventListener('pointermove', (e) => {
+      if (this._suspended) return;
       const prevX = this.pointer.x;
       const prevY = this.pointer.y;
       this._updatePointer(e);
@@ -431,6 +500,7 @@ export class InputManager {
     }, { capture: true, signal });
 
     const releasePointer = (e) => {
+      if (this._suspended) return;
       const buttonCode = `Mouse${e.button}`;
       const wasDown = this.buttonsDown.delete(buttonCode);
 
@@ -461,7 +531,7 @@ export class InputManager {
         return;
       }
 
-      if (this._isInteractiveUI(e.target)) return;
+      if (this._suspended || this._isInteractiveUI(e.target)) return;
       e.preventDefault();
       this._syncModifiersFromEvent(e);
       this.delta.wheelX += e.deltaX;

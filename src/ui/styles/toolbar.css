@@ -219,3 +219,29 @@
   color: var(--text-on-accent);
   opacity: 0.9;
 }
+
+/* Number inputs in the camera menu: no spinner arrows (scrubber + typing only) */
+.hud-vtb__num-input {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.hud-vtb__num-input::-webkit-outer-spin-button,
+.hud-vtb__num-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* Shortcut badges: shared column width per menu, hidden when unbound */
+.hud-vtb__menu-item .hud-vtb__shortcut {
+  min-width: var(--vtb-shortcut-w, 0);
+  text-align: right;
+}
+
+.hud-vtb__shortcut:empty {
+  display: none;
+}
+
+.hud-vtb__inline-toggle.hud-vtb__seg-btn {
+  justify-content: space-between;
+}

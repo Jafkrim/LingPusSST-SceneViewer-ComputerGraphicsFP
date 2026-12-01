@@ -56,6 +56,11 @@ export class SelectionTool {
       this.eventBus.on('selection:requestSelect', ({ object, additive = false } = {}) => {
         this.selectObject(object ?? null, { additive });
       }),
+      this.eventBus.on('selection:requestSetSelection', ({ objects, additive = false } = {}) => {
+        const incoming = Array.isArray(objects) ? objects.filter(Boolean) : [];
+        const base = additive ? this.selectedObjects.filter((o) => !incoming.includes(o)) : [];
+        this._applySelectionList([...base, ...incoming], true);
+      }),
       this.eventBus.on('scene:selectionChanged', ({ objects, object } = {}) => {
         const nextList = Array.isArray(objects) ? objects : object ? [object] : [];
         this._applySelectionList(nextList, false);

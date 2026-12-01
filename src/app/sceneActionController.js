@@ -1,6 +1,7 @@
 import defaultUiSettings from '@/config/uiSettings.json';
 import hudSettings from '@/config/hudSettings.json';
 import worldSettings from '@/config/worldSettings.json';
+import renderSettings from '@/config/renderSettings.json';
 import viewModesConfig from '@/config/viewModes.json';
 
 const CAMERA_MODE_ACTIONS = Object.freeze({
@@ -90,6 +91,7 @@ export class SceneActionController {
     this.viewportGuides?.resetToDefault?.();
     this.uiManager?.contentBrowserPanel?.resetToDefault?.();
     this.pawnManager.resetToDefault();
+    this.eventBus.emit('settings:graphicsChanged', { reversedZ: renderSettings.renderer.reversedZ });
 
     this.eventBus.emit('viewport:guidesChanged', { ...defaultUiSettings.viewportGuides });
     this.eventBus.emit('gizmo:setMode', {

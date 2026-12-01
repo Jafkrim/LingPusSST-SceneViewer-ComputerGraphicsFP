@@ -1,10 +1,10 @@
 import defaultUiSettings from '@/config/uiSettings.json';
-import {
-  collectSectionFactories,
-  makeSectionCollapsible,
-} from '@/ui/panels/shared/sectionHost.js';
+import { SectionHost } from '@/ui/panels/shared/sectionHost.js';
 
 const sectionModules = import.meta.glob('./inspectorSections/*.js', { eager: true });
+
+/** Editor tab id; the tab button label comes from `toolSettings.editorPanel.tabs[tabId]`. */
+export const tabId = 'inspector';
 
 function normalizeSelectionList(payload = {}) {
   if (Array.isArray(payload.objects)) return payload.objects;
@@ -30,31 +30,15 @@ export class InspectorPanel {
     this._nameEl.className = 'hud-insp__name';
     this._headerEl.appendChild(this._nameEl);
 
-    const collapsedMap = this.config?.inspectorPanel?.collapsedSections ?? {};
-
-    this._sections = collectSectionFactories(sectionModules, this.config).map(
-      ({ title, supports, createSection }) => {
-        const instance = createSection({ eventBus: this.eventBus, config: this.config });
-        let collapseCtrl = null;
-        if (instance?.el) {
-          const defaultCollapsed = Object.prototype.hasOwnProperty.call(collapsedMap, title)
-            ? Boolean(collapsedMap[title])
-            : true;
-          collapseCtrl = makeSectionCollapsible(instance.el, {
-            title,
-            collapsed: defaultCollapsed,
-          });
-        }
-        return { title, supports, collapseCtrl, ...instance };
-      }
-    );
+    this._host = new SectionHost({
+      modules: sectionModules,
+      config: this.config,
+      deps: { eventBus: this.eventBus },
+      collapsedMap: this.config?.inspectorPanel?.collapsedSections,
+    });
 
     this.el.append(this._blankEl, this._headerEl);
-    for (const section of this._sections) {
-      if (section.el) {
-        this.el.appendChild(section.el);
-      }
-    }
+    this._host.appendTo(this.el);
 
     this._unsubs = [
       this.eventBus?.on?.('selection:changed', (payload) => {
@@ -78,13 +62,9 @@ export class InspectorPanel {
           this.render();
         }
       }),
-      this.eventBus?.on?.('scene:changed', () => {
-        if (this._selectedObjects.length > 0) {
-          for (const section of this._sections) {
-            section.syncValues?.(this._selectedObjects);
-          }
-        }
-      }),
+      // Gizmo drags fire `entity:transformUpdated` every pointer move; `scene:changed` fires on commit.
+      this.eventBus?.on?.('scene:changed', () => this._syncSections()),
+      this.eventBus?.on?.('entity:transformUpdated', () => this._syncSections()),
       this.eventBus?.on?.('theme:applied', () => {
         if (this._selectedObjects.length > 0) {
           this.render();
@@ -100,6 +80,12 @@ export class InspectorPanel {
     };
   }
 
+  /** Pushes live values into every section for the current selection. */
+  _syncSections() {
+    if (this._selectedObjects.length === 0) return;
+    this._host.call('syncValues', this._selectedObjects);
+  }
+
   render() {
     const inspCfg = this._getInspectorConfig();
     const count = this._selectedObjects.length;
@@ -108,7 +94,7 @@ export class InspectorPanel {
       this._blankEl.textContent = inspCfg.emptyText;
       this._blankEl.style.display = '';
       this._headerEl.style.display = 'none';
-      for (const section of this._sections) {
+      for (const section of this._host.sections) {
         if (section.el) section.el.style.display = 'none';
       }
       return;
@@ -123,7 +109,7 @@ export class InspectorPanel {
     this._nameEl.textContent = headerTitle;
     this._nameEl.title = headerTitle;
 
-    for (const section of this._sections) {
+    for (const section of this._host.sections) {
       const supported = section.supports ? section.supports(this._selectedObjects) : true;
       if (section.el) {
         section.el.style.display = supported ? '' : 'none';
@@ -136,9 +122,7 @@ export class InspectorPanel {
 
   applyConfig(nextConfig = {}) {
     this.config = nextConfig;
-    for (const section of this._sections) {
-      section.applyConfig?.(nextConfig);
-    }
+    this._host.call('applyConfig', nextConfig);
     this.render();
   }
 
@@ -154,10 +138,11 @@ export class InspectorPanel {
   dispose() {
     for (const u of this._unsubs) u?.();
     this._unsubs = [];
-    for (const section of this._sections) {
-      section.dispose?.();
-    }
-    this._sections = [];
+    this._host.dispose();
     this.el.remove();
   }
+}
+
+export function createTab(deps) {
+  return new InspectorPanel(deps);
 }

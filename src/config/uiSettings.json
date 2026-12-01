@@ -42,6 +42,15 @@
         "themeLabel": "Theme",
         "scaleLabel": "UI Scale"
       },
+      "gizmo": {
+        "title": "Gizmo",
+        "snapGridLabel": "Snap Grid Multiplier (m)",
+        "snapGridHint": "Hold the Snap Grid key while dragging a Locate handle to move in steps of this size.",
+        "snapGridMin": 0.001,
+        "snapGridMax": 100,
+        "snapGridStep": 0.01,
+        "snapGridPrecision": 3
+      },
       "contentBrowser": {
         "title": "Content Browser",
         "formatOptions": [
@@ -74,6 +83,9 @@
       "keybinds": {
         "title": "Keybinds",
         "resetLabel": "Reset Defaults",
+        "singleKeyMessage": "Gizmo keys support a single letter, number or symbol key only.",
+        "conflictMessage": "Already used by {action}. Choose another key.",
+        "resetConfirmMessage": "Reset all keybinds to their defaults? Your custom keybinds will be lost.",
         "unboundLabel": "Unbound",
         "capturingLabel": "Press key..."
       }
@@ -171,9 +183,8 @@
       "prefabs"
     ],
     "defaultDropDistance": 12,
-    "maxGroundDistance": 250,
     "snapToSurface": true,
-    "snapToNearestVertex": true,
+    "snapToNearestVertex": false,
     "vertexSnapRadius": 0.45,
     "alignToSurfaceNormal": false
   },
@@ -189,7 +200,8 @@
     "size": 1.15,
     "planeOpacity": 0.28,
     "hoverOpacity": 0.92,
-    "duplicateModifierAction": "gizmo.duplicate"
+    "duplicateModifierAction": "gizmo.duplicate",
+    "snapGridSize": 1
   },
   "cameraOptions": {
     "projection": "perspective",
@@ -201,15 +213,15 @@
     "maxNear": 5,
     "defaultFar": 1000,
     "minFar": 5.01,
-    "maxFar": 100000
+    "maxFar": 10000
   },
   "viewportToolbar": {
     "heightPx": 32,
     "spaceToggle": {
       "globalLabel": "Global",
       "localLabel": "Local",
-      "shortcut": "0",
-      "title": "Toggle Global / Local Coordinate Space (0)",
+      "shortcut": "T",
+      "title": "Toggle Global / Local Coordinate Space",
       "action": "gizmo.toggleSpace"
     },
     "fileItems": [
@@ -424,7 +436,7 @@
           {
             "id": "back",
             "label": "Back",
-            "angleDeg": -45,
+            "angleDeg": -30,
             "event": "camera:setViewPreset",
             "payload": {
               "view": "back"
@@ -433,19 +445,10 @@
           {
             "id": "right",
             "label": "Right",
-            "angleDeg": 0,
+            "angleDeg": 30,
             "event": "camera:setViewPreset",
             "payload": {
               "view": "right"
-            }
-          },
-          {
-            "id": "orthographic",
-            "label": "Orthogonal",
-            "angleDeg": 45,
-            "event": "camera:setProjection",
-            "payload": {
-              "projection": "orthographic"
             }
           },
           {
@@ -458,18 +461,9 @@
             }
           },
           {
-            "id": "perspective",
-            "label": "Perspective",
-            "angleDeg": 135,
-            "event": "camera:setProjection",
-            "payload": {
-              "projection": "perspective"
-            }
-          },
-          {
             "id": "left",
             "label": "Left",
-            "angleDeg": 180,
+            "angleDeg": 150,
             "event": "camera:setViewPreset",
             "payload": {
               "view": "left"
@@ -478,7 +472,7 @@
           {
             "id": "front",
             "label": "Front",
-            "angleDeg": -135,
+            "angleDeg": -150,
             "event": "camera:setViewPreset",
             "payload": {
               "view": "front"
@@ -634,10 +628,16 @@
     "filtersVisible": true,
     "searchMinChars": 1,
     "expandedNodes": [
+      "engineContent/starterPack/models/bombardier_s_train_carriage_-_london_underground/textures",
+      "engineContent/starterPack/environments",
       "",
+      "engineContent",
       "engineContent/starterPack",
       "engineContent/starterPack/models",
-      "engineContent"
+      "engineContent/starterPack/models/bombardier_s_stock_london_underground",
+      "engineContent/starterPack/models/bombardier_s_train_carriage_-_london_underground",
+      "engineContent/starterPack/models/just_a_girl",
+      "engineContent/starterPack/models/train_-_intercity_125_rail_blue_livery"
     ]
   }
 }

@@ -84,7 +84,8 @@
       "thresholdPx": 6
     },
     "timing": {
-      "scaleDebounceMs": 120
+      "scaleDebounceMs": 400,
+      "manifestDebounceMs": 600
     },
     "labels": {
       "hierarchy": "Hierarchy",
@@ -93,11 +94,13 @@
       "forward": "→",
       "clearSearch": "×",
       "crumbSeparator": "›",
+      "crumbEllipsis": "…",
       "treeExpanded": "▾",
       "treeCollapsed": "▸",
       "categories": "Categories",
       "filtersAll": "All",
       "filtersNone": "None",
+      "filtersCustom": "Custom",
       "searchPlaceholder": "Search {name}...",
       "emptyNoResults": "No results for \"{query}\".",
       "emptyDefault": "No matching items.",

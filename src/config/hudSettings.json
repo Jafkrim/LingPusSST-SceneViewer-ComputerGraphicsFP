@@ -30,7 +30,8 @@
     "depthBuffer": {
       "title": "Depth Buffer",
       "label": "Reversed-Z Depth Buffer",
-      "unsupportedTitle": "Not supported by this GPU/browser (Standard-Z fallback active)"
+      "unsupportedTitle": "Not supported by this GPU/browser (Standard-Z fallback active)",
+      "restartHint": "Live switching is unavailable on this browser; takes effect after reloading the page."
     },
     "viewportGuides": {
       "title": "Viewport Guides",
@@ -64,12 +65,14 @@
     },
     "cameraMenuLabels": {
       "projection": "Projection",
+      "fov": "FOV",
       "nearPlane": "Near Plane",
       "farPlane": "Far Plane"
     },
     "infinityDisplay": "Infinity",
+    "fovScrubber": { "step": 1, "precision": 1, "fallbackDefault": 60, "fallbackMin": 15, "fallbackMax": 110 },
     "nearScrubber": { "step": 0.01, "precision": 3, "fallbackDefault": 0.05, "fallbackMin": 0.001, "fallbackMax": 50 },
-    "farScrubber": { "step": 10, "precision": 0, "fallbackDefault": 2000, "fallbackMin": 50, "fallbackMax": 100000, "reversedZMax": 999999, "infiniteThreshold": 1000000 },
+    "farScrubber": { "step": 10, "precision": 0, "fallbackDefault": 1000, "fallbackMin": 50, "fallbackMax": 10000, "reversedZMax": 999999, "infiniteThreshold": 1000000 },
     "presetDragThresholdPx": 5,
     "defaultControllerLabel": "Surveyor",
     "defaultViewLabel": "Lit"

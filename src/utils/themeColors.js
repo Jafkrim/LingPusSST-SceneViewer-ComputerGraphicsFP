@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import defaultTheme from '@/ui/themes/builtInDark.json';
+import defaultTheme from '@/ui/themes/themePresets/builtInDark.json';
 
 /**
  * Reads theme tokens applied to the document root by `ThemeManager`.

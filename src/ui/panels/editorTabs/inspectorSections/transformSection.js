@@ -9,8 +9,6 @@ const DEG2RAD = THREE.MathUtils.DEG2RAD;
 const RAD2DEG = THREE.MathUtils.RAD2DEG;
 const TRANSFORM_SETTINGS = toolSettings.transformSection;
 
-export const order = TRANSFORM_SETTINGS.order;
-
 export function getTitle(config) {
   return config?.inspectorPanel?.transformSectionTitle ?? defaultUiSettings.inspectorPanel.transformSectionTitle;
 }
@@ -42,6 +40,61 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
   el.append(titleEl, gridEl);
 
   const getSingleObject = () => (selectedObjects.length === 1 ? selectedObjects[0] : null);
+
+  /** Runs `fn` with uniform scaling disabled (multi-selection always writes the exact axis value). */
+  const withoutUniform = (fn) => {
+    const prev = uniformScale;
+    uniformScale = false;
+    try {
+      fn();
+    } finally {
+      uniformScale = prev;
+    }
+  };
+
+  /** Writes one axis value to every selected object (uniform ratio only applies to a single object). */
+  const writeToSelection = (rowKey, axisIndex, rawValue, precision, baselineAxes = null) => {
+    if (selectedObjects.length === 1) {
+      writeAxisDisplayValue(selectedObjects[0], rowKey, axisIndex, rawValue, precision, baselineAxes);
+      return;
+    }
+    // Uniform scaling keeps every object's own axis proportions; otherwise write the exact axis value.
+    const keepUniform = rowKey === 'scale' && uniformScale;
+    const run = () => {
+      for (const target of selectedObjects) {
+        writeAxisDisplayValue(target, rowKey, axisIndex, rawValue, precision);
+      }
+    };
+    if (keepUniform) run();
+    else withoutUniform(run);
+  };
+
+  /** Shared display value for an axis across the selection, or `null` when objects differ. */
+  const readSharedAxisValue = (rowKey, axisIndex, precision) => {
+    if (selectedObjects.length === 0) return null;
+    const first = readAxisDisplayValue(selectedObjects[0], rowKey, axisIndex, precision);
+    const tolerance = 10 ** -precision;
+    for (let i = 1; i < selectedObjects.length; i += 1) {
+      const v = readAxisDisplayValue(selectedObjects[i], rowKey, axisIndex, precision);
+      if (Math.abs(v - first) > tolerance) return null;
+    }
+    return first;
+  };
+
+  const allLights = () => selectedObjects.length > 0 && selectedObjects.every((o) => o?.isLight);
+
+  /** Signature of which axes are shared, so multi-selection can re-render when that changes. */
+  const computeSharedSignature = () => {
+    const inspCfg = getInspCfg();
+    const parts = [];
+    for (const rowCfg of inspCfg.rows ?? []) {
+      for (let i = 0; i < 3; i += 1) {
+        parts.push(readSharedAxisValue(rowCfg.key, i, rowCfg.precision) === null ? 'm' : 's');
+      }
+    }
+    return parts.join('');
+  };
+  let sharedSignature = '';
 
   const readAxisDisplayValue = (obj, rowKey, axisIndex, precision) => {
     const axisProp = axisIndex === 0 ? 'x' : axisIndex === 1 ? 'y' : 'z';
@@ -132,21 +185,32 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
   };
 
   const syncValues = () => {
-    const obj = getSingleObject();
-    if (!obj) return;
+    if (selectedObjects.length === 0) return;
+
+    if (selectedObjects.length > 1 && computeSharedSignature() !== sharedSignature) {
+      const busy = document.activeElement && el.contains(document.activeElement);
+      if (!busy) {
+        render(selectedObjects);
+        return;
+      }
+    }
 
     const inspCfg = getInspCfg();
     for (const rowCfg of inspCfg.rows ?? []) {
       const precision = rowCfg.precision;
       for (let i = 0; i < 3; i += 1) {
         const input = inputs.get(`${rowCfg.key}:${i}`);
-        if (!input || document.activeElement === input) continue;
-        input.value = String(readAxisDisplayValue(obj, rowCfg.key, i, precision));
+        if (!input || input.disabled || document.activeElement === input) continue;
+        const shared = readSharedAxisValue(rowCfg.key, i, precision);
+        if (shared !== null) input.value = String(shared);
       }
 
       const resetBtn = resetButtons.get(rowCfg.key);
-      if (resetBtn) {
-        resetBtn.classList.toggle('is-default', isRowAtDefault(obj, rowCfg));
+      if (resetBtn && !resetBtn.disabled) {
+        resetBtn.classList.toggle(
+          'is-default',
+          selectedObjects.every((o) => isRowAtDefault(o, rowCfg))
+        );
       }
     }
   };
@@ -155,7 +219,7 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
     attachUeNumericScrubber({
       handleEl: tagEl,
       inputEl,
-      canDrag: () => Boolean(getSingleObject()),
+      canDrag: () => selectedObjects.length > 0 && !inputEl.disabled,
       getValue: () => Number(inputEl.value) || 0,
       getStep: () => Number(rowCfg.step),
       getPrecision: () => rowCfg.precision,
@@ -166,10 +230,9 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
           : null;
       },
       setValue: (nextVal, baselineAxes) => {
-        const activeObj = getSingleObject();
-        if (!activeObj) return;
+        if (selectedObjects.length === 0) return;
         inputEl.value = String(nextVal);
-        writeAxisDisplayValue(activeObj, rowCfg.key, axisIndex, nextVal, rowCfg.precision, baselineAxes);
+        writeToSelection(rowCfg.key, axisIndex, nextVal, rowCfg.precision, baselineAxes);
         if (rowCfg.key === 'scale' && uniformScale) {
           syncValues();
         }
@@ -191,14 +254,15 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
     el.style.display = '';
     const inspCfg = getInspCfg();
     const isMulti = selectedObjects.length > 1;
-    const obj = isMulti ? null : selectedObjects[0];
+    const obj = selectedObjects[0];
     const multipleLabel = inspCfg.multipleValueText;
+    sharedSignature = isMulti ? computeSharedSignature() : '';
     const axesCfg = inspCfg.axes ?? [];
     const fallbackCssVar = inspCfg.fallbackCssVar;
 
     for (const rowCfg of inspCfg.rows ?? []) {
       const precision = rowCfg.precision;
-      const isScaleLocked = !isMulti && Boolean(obj?.isLight) && rowCfg.key === 'scale';
+      const isScaleLocked = allLights() && rowCfg.key === 'scale';
 
       const rowHead = document.createElement('div');
       rowHead.className = 'hud-insp__row-head';
@@ -216,13 +280,15 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
         uniformBtn.title = rowCfg.uniformToggle.title;
         uniformBtn.setAttribute('aria-pressed', String(uniformScale));
         uniformBtn.classList.toggle('is-active', uniformScale);
-        uniformBtn.disabled = isMulti || isScaleLocked;
+        uniformBtn.disabled = isScaleLocked;
         uniformBtn.addEventListener('click', (e) => {
           e.stopPropagation();
-          if (isMulti || isScaleLocked) return;
+          if (isScaleLocked) return;
           uniformScale = !uniformScale;
           uniformBtn.setAttribute('aria-pressed', String(uniformScale));
           uniformBtn.classList.toggle('is-active', uniformScale);
+          // The scale gizmo follows the same uniform toggle.
+          eventBus?.emit?.('inspector:uniformScaleChanged', { enabled: uniformScale });
         });
 
         rowHead.appendChild(uniformBtn);
@@ -243,20 +309,24 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
         const input = document.createElement('input');
         input.className = 'hud-insp__axis-input';
 
-        if (isMulti || isScaleLocked) {
-          input.type = isMulti ? 'text' : 'number';
-          input.value = isMulti ? multipleLabel : '1';
+        const sharedValue = isMulti ? readSharedAxisValue(rowCfg.key, axis.index, precision) : null;
+        const isMixed = isMulti && sharedValue === null;
+
+        if (isMixed || isScaleLocked) {
+          input.type = isMixed ? 'text' : 'number';
+          input.value = isMixed ? multipleLabel : '1';
           input.disabled = true;
           input.readOnly = true;
         } else {
           input.type = 'number';
           input.step = String(rowCfg.step);
-          input.value = String(readAxisDisplayValue(obj, rowCfg.key, axis.index, precision));
+          input.value = String(
+            isMulti ? sharedValue : readAxisDisplayValue(obj, rowCfg.key, axis.index, precision)
+          );
 
           const commitInput = () => {
-            const activeObj = getSingleObject();
-            if (!activeObj) return;
-            writeAxisDisplayValue(activeObj, rowCfg.key, axis.index, input.value, precision);
+            if (selectedObjects.length === 0) return;
+            writeToSelection(rowCfg.key, axis.index, input.value, precision);
             syncValues();
           };
 
@@ -285,20 +355,23 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
       resetBtn.className = 'hud-insp__reset-btn';
       resetBtn.title = rowCfg.resetTitle;
       resetBtn.textContent = TRANSFORM_SETTINGS.resetGlyph;
-      resetBtn.disabled = isMulti || isScaleLocked;
-      resetBtn.classList.toggle('is-default', isMulti || isScaleLocked || isRowAtDefault(obj, rowCfg));
+      resetBtn.disabled = isScaleLocked;
+      resetBtn.classList.toggle(
+        'is-default',
+        isScaleLocked || selectedObjects.every((o) => isRowAtDefault(o, rowCfg))
+      );
 
       resetBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const activeObj = getSingleObject();
-        if (!activeObj) return;
+        if (selectedObjects.length === 0) return;
         const defaults = rowCfg.defaultValue;
-        const wasUniform = uniformScale;
-        uniformScale = false;
-        for (let i = 0; i < 3; i += 1) {
-          writeAxisDisplayValue(activeObj, rowCfg.key, i, defaults[i], precision);
-        }
-        uniformScale = wasUniform;
+        withoutUniform(() => {
+          for (let i = 0; i < 3; i += 1) {
+            for (const target of selectedObjects) {
+              writeAxisDisplayValue(target, rowCfg.key, i, defaults[i], precision);
+            }
+          }
+        });
         syncValues();
       });
 

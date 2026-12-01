@@ -13,6 +13,14 @@ export function scoreRelevance(name, query, relevance = DEFAULT_RELEVANCE) {
   return relevance.noMatchRank;
 }
 
+/** Ranks an asset against the query using its name first, then its full file name (extension). */
+export function scoreAssetRelevance(item, query, relevance = DEFAULT_RELEVANCE) {
+  const byName = scoreRelevance(item.name ?? '', query, relevance);
+  if (byName < relevance.noMatchRank) return byName;
+  const fileName = String(item.fileName ?? `${item.name ?? ''}${item.ext ?? ''}`);
+  return scoreRelevance(fileName, query, relevance);
+}
+
 export function resolveCategory(ext, categories) {
   const lower = String(ext ?? '').toLowerCase();
   return (
@@ -113,7 +121,7 @@ export function collectBrowserEntries({
         const cat = resolveCategory(item.ext, categories);
         if (!activeFilters.has(cat.id)) continue;
 
-        const rank = scoreRelevance(item.name, query, relevance);
+        const rank = scoreAssetRelevance(item, query, relevance);
         if (rank >= relevance.noMatchRank) continue;
 
         results.push(makeAssetEntry(item, cat, rank));

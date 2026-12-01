@@ -1,5 +1,6 @@
 import defaultKeybinds from '@/config/keybinds.json';
 import defaultUiSettings from '@/config/uiSettings.json';
+import { formatKeyCombo } from '@/utils/keyLabels.js';
 
 const MODIFIER_CODES = new Set([
   'ControlLeft',
@@ -34,7 +35,62 @@ function normalizeSingleBindingMap(rawMap = {}) {
   return out;
 }
 
+/** Ordered grouping rules; the first matching prefix wins. */
+const GROUP_RULES = Object.freeze([
+  { id: 'cameraMode', title: 'Camera › Mode', prefixes: ['camera.mode.'] },
+  {
+    id: 'cameraMove',
+    title: 'Camera › Move',
+    prefixes: ['camera.move', 'camera.jump', 'camera.sprint', 'camera.slow'],
+  },
+  {
+    id: 'cameraLook',
+    title: 'Camera › Look & Orbit',
+    prefixes: ['camera.fly.', 'camera.look', 'camera.orbit.', 'camera.focus'],
+  },
+  { id: 'cameraLens', title: 'Camera › Lens', prefixes: ['camera.zoom', 'camera.projection.'] },
+  { id: 'gizmo', title: 'Gizmo', prefixes: ['gizmo.'] },
+  { id: 'view', title: 'View Mode', prefixes: ['view.mode.'] },
+  { id: 'scene', title: 'Scene', prefixes: ['scene.'] },
+  { id: 'selection', title: 'Selection', prefixes: ['selection.', 'tool.select', 'tool.cancel'] },
+  { id: 'tools', title: 'Tools', prefixes: ['tool.'] },
+  { id: 'ui', title: 'Interface', prefixes: ['ui.'] },
+]);
+
+function resolveGroup(action) {
+  for (const rule of GROUP_RULES) {
+    if (rule.prefixes.some((prefix) => action.startsWith(prefix))) return rule;
+  }
+  return { id: 'other', title: 'Other', prefixes: [] };
+}
+
+const ACTION_LABEL_OVERRIDES = Object.freeze({
+  'gizmo.translate': 'Gizmo › Locate',
+});
+
+/** Gizmo mode / space keys must be one plain key so the toolbar badges stay compact. */
+const SINGLE_KEY_ACTIONS = new Set([
+  'gizmo.none',
+  'gizmo.translate',
+  'gizmo.rotate',
+  'gizmo.scale',
+  'gizmo.toggleSpace',
+]);
+const SINGLE_KEY_CODE =
+  /^(Key[A-Z]|Digit\d|Backquote|Minus|Equal|Bracket(Left|Right)|Backslash|Semicolon|Quote|Comma|Period|Slash)$/;
+
+const MODIFIER_ONLY = /^(Control|Alt|Shift|Meta)(Left|Right)?$/;
+
+/** Gizmo mode keys and fly-camera movement are separated by context (RMB fly), so they may share keys. */
+function contextsOverlap(a, b) {
+  const isGizmoMode = (id) => SINGLE_KEY_ACTIONS.has(id);
+  const isFlyMove = (id) => id.startsWith('camera.move') || id.startsWith('camera.zoom');
+  if ((isGizmoMode(a) && isFlyMove(b)) || (isGizmoMode(b) && isFlyMove(a))) return false;
+  return true;
+}
+
 function formatActionLabel(action) {
+  if (ACTION_LABEL_OVERRIDES[action]) return ACTION_LABEL_OVERRIDES[action];
   return String(action)
     .split('.')
     .map((part) =>
@@ -73,9 +129,16 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
 
   const buttons = new Map();
 
-  const formatSingleShortcut = (combo) => {
-    const list = Array.isArray(combo) ? combo : combo ? [combo] : [];
-    return list[0] ? list[0] : sectionCfg.unboundLabel;
+  const openGroups = new Set();
+
+  const formatSingleShortcut = (combo) => formatKeyCombo(combo, sectionCfg.unboundLabel);
+
+  /** Every binding button gets the width of the longest label (incl. the capture prompt). */
+  const syncButtonWidth = () => {
+    const labels = [sectionCfg.capturingLabel, sectionCfg.unboundLabel];
+    for (const combo of Object.values(bindings)) labels.push(formatSingleShortcut(combo));
+    const maxChars = labels.reduce((max, text) => Math.max(max, String(text ?? '').length), 0);
+    listEl.style.setProperty('--keybind-btn-ch', String(maxChars + 2));
   };
 
   const el = document.createElement('div');
@@ -95,6 +158,8 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
   resetBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     stopCapture();
+    if (!window.confirm(sectionCfg.resetConfirmMessage)) return;
+    showStatus('');
     bindings = normalizeSingleBindingMap(defaultKeybinds);
     config.keybinds = structuredClone(bindings);
     render();
@@ -107,6 +172,38 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
   const listEl = document.createElement('div');
   listEl.className = 'hud-keybinds-list';
   el.appendChild(listEl);
+
+  const statusEl = document.createElement('div');
+  statusEl.className = 'hud-keybinds-status';
+  statusEl.style.display = 'none';
+  el.insertBefore(statusEl, listEl);
+
+  let statusTimer = null;
+  function showStatus(message) {
+    statusEl.textContent = message;
+    statusEl.style.display = message ? '' : 'none';
+    clearTimeout(statusTimer);
+    if (message) {
+      statusTimer = setTimeout(() => showStatus(''), 3500);
+    }
+  }
+
+  /** Returns an error message when `combo` may not be assigned to `action`, else null. */
+  function validateCombo(action, combo) {
+    if (combo === undefined || combo === null || combo === '') return null;
+    if (SINGLE_KEY_ACTIONS.has(action) && !SINGLE_KEY_CODE.test(combo)) {
+      return sectionCfg.singleKeyMessage;
+    }
+    const hasPrimary = combo.split('+').some((part) => !MODIFIER_ONLY.test(part));
+    if (!hasPrimary) return null; // modifier-only keys are shared by design (Alt, Shift, Ctrl)
+    for (const [other, binding] of Object.entries(bindings)) {
+      if (other === action) continue;
+      if (!Array.isArray(binding) || binding[0] !== combo) continue;
+      if (!contextsOverlap(action, other)) continue;
+      return sectionCfg.conflictMessage.replace('{action}', formatActionLabel(other));
+    }
+    return null;
+  }
 
   function stopCapture() {
     if (captureCleanup) {
@@ -123,6 +220,11 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
     btn.classList.add('is-capturing');
 
     const finish = (nextCombo) => {
+      const problem = validateCombo(action, nextCombo);
+      if (problem) {
+        showStatus(problem);
+        return;
+      }
       stopCapture();
       if (nextCombo !== undefined) {
         bindings[action] = nextCombo ? [nextCombo] : [];
@@ -193,7 +295,60 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
       formatActionLabel(a).localeCompare(formatActionLabel(b), undefined, { sensitivity: 'base' })
     );
 
+    const grouped = new Map();
     for (const action of sortedActions) {
+      const rule = resolveGroup(action);
+      if (!grouped.has(rule.id)) grouped.set(rule.id, { rule, actions: [] });
+      grouped.get(rule.id).actions.push(action);
+    }
+    const orderedGroups = [...GROUP_RULES.map((r) => r.id), 'other']
+      .map((id) => grouped.get(id))
+      .filter(Boolean);
+
+    syncButtonWidth();
+
+    for (const { rule, actions } of orderedGroups) {
+      const groupEl = document.createElement('div');
+      groupEl.className = 'hud-keybind-group';
+
+      const headBtn = document.createElement('button');
+      headBtn.type = 'button';
+      headBtn.className = 'hud-keybind-group__head';
+      const caret = document.createElement('span');
+      caret.className = 'hud-keybind-group__caret';
+      const titleText = document.createElement('span');
+      titleText.className = 'hud-keybind-group__title';
+      titleText.textContent = rule.title;
+      const count = document.createElement('span');
+      count.className = 'hud-keybind-group__count';
+      count.textContent = String(actions.length);
+      headBtn.append(caret, titleText, count);
+
+      const bodyEl = document.createElement('div');
+      bodyEl.className = 'hud-keybind-group__body';
+
+      const syncOpen = () => {
+        const open = openGroups.has(rule.id);
+        caret.textContent = open ? '▾' : '▸';
+        bodyEl.style.display = open ? '' : 'none';
+        groupEl.classList.toggle('is-open', open);
+      };
+      headBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (openGroups.has(rule.id)) openGroups.delete(rule.id);
+        else openGroups.add(rule.id);
+        syncOpen();
+      });
+      syncOpen();
+
+      groupEl.append(headBtn, bodyEl);
+      listEl.appendChild(groupEl);
+      appendRows(actions, bodyEl);
+    }
+  }
+
+  function appendRows(actions, container) {
+    for (const action of actions) {
       const row = document.createElement('div');
       row.className = 'hud-ed__check-row hud-keybind-row';
 
@@ -217,7 +372,7 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
 
       buttons.set(action, bindBtn);
       row.append(nameEl, bindBtn);
-      listEl.appendChild(row);
+      container.appendChild(row);
     }
   }
 
@@ -242,6 +397,7 @@ export function createSection({ eventBus, config = defaultUiSettings }) {
       rebuildList();
       return;
     }
+    syncButtonWidth();
     for (const [action, btn] of buttons.entries()) {
       if (capturingAction !== action) {
         btn.textContent = formatSingleShortcut(bindings[action]);

@@ -2,14 +2,12 @@ import * as THREE from 'three';
 import timeSettings from '@/config/timeSettings.json';
 import lightingSettings from '@/config/lightingSettings.json';
 import { clamp, lerp, wrap } from '@/utils/math.js';
-import { syncLightTransform } from '@/world/presetLight.js';
+import { LIGHT_ROTATION_ORDER, getAimLocalDirection, syncLightTransform } from '@/world/presetLight.js';
 
 const DEG2RAD = THREE.MathUtils.DEG2RAD;
 const _skyDir = new THREE.Vector3();
 const _rayDir = new THREE.Vector3();
-const _origin = new THREE.Vector3(0, 0, 0);
-const _up = new THREE.Vector3(0, 1, 0);
-const _lookMat = new THREE.Matrix4();
+const _aimLocal = new THREE.Vector3();
 const _tmpQuat = new THREE.Quaternion();
 const _dayColor = new THREE.Color();
 const _horizonColor = new THREE.Color();
@@ -58,7 +56,7 @@ export function computeCelestialAngles(timeOfDayHours, config = timeSettings.day
   };
 }
 
-/** Orients a directional light along `(elevationDeg, azimuthDeg)` using the shared ZXY aim convention. */
+/** Orients a directional light along `(elevationDeg, azimuthDeg)` using the shared light rotation order. */
 export function applyCelestialDirection(light, elevationDeg, azimuthDeg) {
   if (!light) return;
   const elevRad = elevationDeg * DEG2RAD;
@@ -71,14 +69,13 @@ export function applyCelestialDirection(light, elevationDeg, azimuthDeg) {
     cosElev * Math.cos(azimRad)
   ).normalize();
 
-  // Directional light casts rays along its local -Z axis; look from sky toward origin.
+  // Rotate the light's configured local aim direction onto the sky-to-origin ray.
   _rayDir.copy(_skyDir).negate();
-  _lookMat.lookAt(_origin, _rayDir, _up);
-  _tmpQuat.setFromRotationMatrix(_lookMat);
+  _tmpQuat.setFromUnitVectors(getAimLocalDirection('directional', _aimLocal), _rayDir);
 
-  light.rotation.order = 'ZXY';
+  light.rotation.order = LIGHT_ROTATION_ORDER;
   light.quaternion.copy(_tmpQuat);
-  light.rotation.setFromQuaternion(_tmpQuat, 'ZXY');
+  light.rotation.setFromQuaternion(_tmpQuat, LIGHT_ROTATION_ORDER);
   syncLightTransform(light);
 }
 

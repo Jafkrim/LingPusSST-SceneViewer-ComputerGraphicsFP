@@ -3,6 +3,7 @@ import defaultUiSettings from '@/config/uiSettings.json';
 import { createPresetLight, syncLightTransform } from '@/world/presetLight.js';
 import { createPresetShape } from '@/world/presetShape.js';
 import { makeUniqueSceneName } from '@/utils/sceneName.js';
+import { computeBottomOffsetY, findSurfaceSnapPoint } from '@/world/surfaceSnap.js';
 
 export class PlacementTool {
   constructor({
@@ -41,7 +42,6 @@ export class PlacementTool {
     this._raycaster = new THREE.Raycaster();
     this._raycaster.firstHitOnly = true;
     this._ndc = new THREE.Vector2();
-    this._groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
     this._unsubs = [
       this.eventBus.on('camera:activeCameraChanged', ({ camera: nextCam } = {}) => {
@@ -109,115 +109,38 @@ export class PlacementTool {
     return { inside, ndcX, ndcY };
   }
 
-  _computeEntityBottomOffsetY(entityObj) {
-    if (!entityObj || entityObj.isLight) return 0;
-
-    const entityId = entityObj.userData?.entityId;
-    if (entityObj.userData?.isBatchedProxy && entityId && this.batchPool) {
-      const localBox = this.batchPool.getProxyLocalBounds(entityId);
-      if (localBox && !localBox.isEmpty() && Number.isFinite(localBox.min.y)) {
-        return Math.max(0, -localBox.min.y);
-      }
-      return 0;
-    }
-
-    const box = new THREE.Box3().setFromObject(entityObj);
-    if (!box.isEmpty() && Number.isFinite(box.min.y)) {
-      return Math.max(0, -box.min.y - entityObj.position.y);
-    }
-    return 0;
+  _getSurfaceRoots() {
+    const roots = [];
+    if (this.batchPool?.batchRoot) roots.push(this.batchPool.batchRoot);
+    if (this.sceneManager.worldGroup) roots.push(this.sceneManager.worldGroup);
+    return roots;
   }
 
-  _findNearestTriangleVertex(hit, radius) {
-    const geo = hit.object?.geometry;
-    const face = hit.face;
-    if (!geo || !face || !geo.attributes?.position) return null;
-
-    const posAttr = geo.attributes.position;
-    const indices = [face.a, face.b, face.c];
-    const worldMat = new THREE.Matrix4().copy(hit.object.matrixWorld);
-
-    if (hit.object.isBatchedMesh && hit.batchId !== undefined && hit.batchId !== null) {
-      const instanceMat = new THREE.Matrix4();
-      hit.object.getMatrixAt(hit.batchId, instanceMat);
-      worldMat.multiply(instanceMat);
-    }
-
-    let bestPoint = null;
-    let bestDistSq = radius * radius;
-    const vtx = new THREE.Vector3();
-
-    for (const idx of indices) {
-      if (idx === undefined || idx < 0 || idx >= posAttr.count) continue;
-      vtx.fromBufferAttribute(posAttr, idx).applyMatrix4(worldMat);
-      const dSq = vtx.distanceToSquared(hit.point);
-      if (dSq <= bestDistSq) {
-        bestDistSq = dSq;
-        bestPoint = vtx.clone();
-      }
-    }
-
-    return bestPoint;
-  }
-
-  _isHitSelf(hit, draggedEntity) {
-    if (!draggedEntity || !hit?.object) return false;
-
-    if (hit.object.isBatchedMesh && this.batchPool) {
-      const hitProxy = this.batchPool.resolveEntityFromHit(hit.object, hit.batchId);
-      return hitProxy === draggedEntity;
-    }
-
-    let curr = hit.object;
-    while (curr) {
-      if (curr === draggedEntity) return true;
-      curr = curr.parent;
-    }
-    return false;
-  }
-
+  /**
+   * Drag-and-drop only (the gizmo never snaps to objects): non-light assets snap onto the surface of
+   * existing objects under the cursor. The ground plane and lights never snap; with no object hit the
+   * entity floats at `defaultDropDistance` along the cursor ray.
+   */
   _computePlacementPosition(ndcX, ndcY, minBottomOffsetY, draggedEntity) {
     const cfg = this._getConfig();
     this._ndc.set(ndcX, ndcY);
     this._raycaster.setFromCamera(this._ndc, this.camera);
 
-    // 1. Raycast against existing scene objects (ignoring the entity currently being dragged)
-    if (cfg.snapToSurface) {
-      const targets = [];
-      if (this.batchPool?.batchRoot) targets.push(this.batchPool.batchRoot);
-      if (this.sceneManager.worldGroup) targets.push(this.sceneManager.worldGroup);
-
-      const hits = this._raycaster.intersectObjects(targets, true);
-      for (const hit of hits) {
-        if (hit.object?.userData?.isViewportGuide || hit.object?.userData?.excludeFromHierarchy) {
-          continue;
-        }
-        if (this._isHitSelf(hit, draggedEntity)) {
-          continue;
-        }
-
-        let snapPoint = hit.point.clone();
-        if (cfg.snapToNearestVertex) {
-          const nearestVtx = this._findNearestTriangleVertex(hit, cfg.vertexSnapRadius);
-          if (nearestVtx) {
-            snapPoint = nearestVtx;
-          }
-        }
-
-        snapPoint.y += minBottomOffsetY;
-        return snapPoint;
-      }
+    if (cfg.snapToSurface && !draggedEntity?.isLight) {
+      const point = findSurfaceSnapPoint({
+        raycaster: this._raycaster,
+        roots: this._getSurfaceRoots(),
+        ignoreEntities: [draggedEntity],
+        batchPool: this.batchPool,
+        snapToVertex: cfg.snapToNearestVertex,
+        vertexRadius: cfg.vertexSnapRadius,
+        bottomOffsetY: minBottomOffsetY,
+        firstHitOnly: true,
+      });
+      if (point) return point;
     }
 
-    // 2. Raycast against Y=0 ground plane when pointing downward within maxGroundDistance
-    const groundHit = new THREE.Vector3();
-    const hitGround = this._raycaster.ray.intersectPlane(this._groundPlane, groundHit);
-    if (hitGround && groundHit.distanceTo(this.camera.position) <= cfg.maxGroundDistance) {
-      groundHit.y += minBottomOffsetY;
-      return groundHit;
-    }
-
-    // 3. Empty-space fallback: project forward along camera ray
+    // Empty-space fallback: project forward along the camera ray
     return this._raycaster.ray.origin
       .clone()
       .addScaledVector(this._raycaster.ray.direction, cfg.defaultDropDistance);
@@ -276,7 +199,10 @@ export class PlacementTool {
       }
 
       drag.entity = spawned;
-      drag.minBottomOffsetY = this._computeEntityBottomOffsetY(spawned);
+      drag.minBottomOffsetY = computeBottomOffsetY([spawned], spawned.position.y, this.batchPool);
+
+      // Show the gizmo and selection outline on the entity while it is being dragged.
+      this.selectionTool?.selectObject?.(spawned);
 
       if (drag.lastClient) {
         this._updateEntityAtClient(drag.lastClient.x, drag.lastClient.y);
@@ -322,6 +248,11 @@ export class PlacementTool {
     } else {
       drag.entity.updateMatrixWorld(true);
     }
+    // Batched models only redraw when told their transform changed (also refreshes gizmo/outline).
+    this.eventBus.emit('entity:transformUpdated', {
+      target: drag.entity,
+      id: drag.entity.userData?.entityId ?? drag.entity.uuid,
+    });
   }
 
   _onDragStart({ item, clientX, clientY } = {}) {
@@ -370,6 +301,7 @@ export class PlacementTool {
 
     if (!placedEntity && drag.entity?.userData?.entityId) {
       this.sceneManager.removeEntity(drag.entity.userData.entityId);
+      this.selectionTool?.clearSelection?.();
     }
 
     this._dragToken += 1;
@@ -392,6 +324,7 @@ export class PlacementTool {
 
     if (drag?.entity?.userData?.entityId) {
       this.sceneManager.removeEntity(drag.entity.userData.entityId);
+      this.selectionTool?.clearSelection?.();
     }
   }
 

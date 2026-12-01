@@ -1,7 +1,7 @@
 {
   "lights": {
     "defaultColor": "#ffffff",
-    "rotationOrder": "ZXY",
+    "rotationOrder": "YXZ",
     "defaultSpawnHeight": 2.5,
     "types": {
       "directional": {
@@ -9,10 +9,24 @@
         "targetName": "DirectionalLightTarget",
         "intensity": 2.8,
         "castShadow": true,
-        "shadowMapSize": 1024,
+        "shadowMapSize": 2048,
         "shadowBias": -0.0005,
         "shadowNormalBias": 0.02,
-        "shadowRadius": 1
+        "shadowRadius": 1,
+        "aimLocalDirection": [
+          0.35,
+          -0.8,
+          -0.5
+        ],
+        "shadowFit": {
+          "fallbackRadius": 50,
+          "minRadius": 10,
+          "maxRadius": 200,
+          "padding": 1.1,
+          "depthMargin": 1.0,
+          "near": 0.1,
+          "texelSnap": true
+        }
       },
       "spot": {
         "defaultName": "SpotLight",
@@ -25,7 +39,12 @@
         "castShadow": true,
         "shadowMapSize": 1024,
         "shadowBias": -0.0005,
-        "shadowRadius": 2
+        "shadowRadius": 2,
+        "aimLocalDirection": [
+          0,
+          0,
+          -1
+        ]
       },
       "area": {
         "defaultName": "AreaLight",
@@ -52,20 +71,71 @@
     "defaultSpawnHeight": 0.5,
     "planeSpawnHeight": 0,
     "catalog": [
-      { "id": "cube", "label": "Cube" },
-      { "id": "sphere", "label": "Sphere" },
-      { "id": "cylinder", "label": "Cylinder" },
-      { "id": "plane", "label": "Plane" },
-      { "id": "cone", "label": "Cone" },
-      { "id": "torus", "label": "Torus" }
+      {
+        "id": "cube",
+        "label": "Cube"
+      },
+      {
+        "id": "sphere",
+        "label": "Sphere"
+      },
+      {
+        "id": "cylinder",
+        "label": "Cylinder"
+      },
+      {
+        "id": "plane",
+        "label": "Plane"
+      },
+      {
+        "id": "cone",
+        "label": "Cone"
+      },
+      {
+        "id": "torus",
+        "label": "Torus"
+      }
     ],
     "types": {
-      "cube": { "defaultName": "Cube", "width": 1, "height": 1, "depth": 1 },
-      "sphere": { "defaultName": "Sphere", "radius": 0.5, "widthSegments": 32, "heightSegments": 24 },
-      "cylinder": { "defaultName": "Cylinder", "radiusTop": 0.5, "radiusBottom": 0.5, "height": 1, "radialSegments": 32 },
-      "plane": { "defaultName": "Plane", "width": 1, "height": 1, "rotateXRad": -1.5707963267948966 },
-      "cone": { "defaultName": "Cone", "radius": 0.5, "height": 1, "radialSegments": 32 },
-      "torus": { "defaultName": "Torus", "radius": 0.375, "tube": 0.125, "radialSegments": 20, "tubularSegments": 40, "rotateXRad": -1.5707963267948966 }
+      "cube": {
+        "defaultName": "Cube",
+        "width": 1,
+        "height": 1,
+        "depth": 1
+      },
+      "sphere": {
+        "defaultName": "Sphere",
+        "radius": 0.5,
+        "widthSegments": 32,
+        "heightSegments": 24
+      },
+      "cylinder": {
+        "defaultName": "Cylinder",
+        "radiusTop": 0.5,
+        "radiusBottom": 0.5,
+        "height": 1,
+        "radialSegments": 32
+      },
+      "plane": {
+        "defaultName": "Plane",
+        "width": 1,
+        "height": 1,
+        "rotateXRad": -1.5707963267948966
+      },
+      "cone": {
+        "defaultName": "Cone",
+        "radius": 0.5,
+        "height": 1,
+        "radialSegments": 32
+      },
+      "torus": {
+        "defaultName": "Torus",
+        "radius": 0.375,
+        "tube": 0.125,
+        "radialSegments": 20,
+        "tubularSegments": 40,
+        "rotateXRad": -1.5707963267948966
+      }
     }
   }
 }

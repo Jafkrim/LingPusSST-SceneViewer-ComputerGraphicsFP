@@ -1,4 +1,5 @@
-const DISCOVERED_THEME_MODULES = import.meta.glob('./*.json', { eager: true });
+/** Every JSON in `./themePresets/` is auto-installed as a theme (`{ id, name?, tokens }`). */
+const DISCOVERED_THEME_MODULES = import.meta.glob('./themePresets/*.json', { eager: true });
 
 export class ThemeManager {
   constructor({ eventBus, root = document.documentElement, initialThemeId = null }) {
@@ -20,7 +21,8 @@ export class ThemeManager {
   }
 
   _discoverThemes(modules) {
-    for (const mod of Object.values(modules)) {
+    // Sorted by file path so the first-discovered fallback theme is deterministic.
+    for (const [, mod] of Object.entries(modules).sort(([a], [b]) => a.localeCompare(b))) {
       const def = mod?.default ?? mod;
       if (def && typeof def.id === 'string' && def.tokens && typeof def.tokens === 'object') {
         this.install(def);
@@ -63,7 +65,9 @@ export class ThemeManager {
   }
 
   listThemes() {
-    return [...this.themes.values()].map(({ id, name }) => ({ id, name }));
+    return [...this.themes.values()]
+      .map(({ id, name }) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
   }
 
   setTheme(id) {

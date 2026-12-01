@@ -1,11 +1,15 @@
 import defaultUiSettings from '@/config/uiSettings.json';
+import renderSettings from '@/config/renderSettings.json';
 import hudSettings from '@/config/hudSettings.json';
 import viewModesConfig from '@/config/viewModes.json';
+import defaultKeybinds from '@/config/keybinds.json';
+import { formatKeyCombo } from '@/utils/keyLabels.js';
 import { clamp } from '@/utils/math.js';
 import { attachUeNumericScrubber } from '@/utils/numericScrubber.js';
 
 const VTB_CFG = hudSettings.viewportToolbar;
 const VIEW_MODES = viewModesConfig.modes;
+const PROJECTION_ACTION = 'camera.projection.toggle';
 
 export class ViewportToolbarPanel {
   constructor({ eventBus, pawnManager = null, config = defaultUiSettings }) {
@@ -15,12 +19,13 @@ export class ViewportToolbarPanel {
 
     this.visible = true;
     this._openMenu = null;
+    this._keybinds = { ...defaultKeybinds, ...(config?.keybinds ?? {}) };
 
     this._gizmoMode = config?.gizmo?.mode ?? defaultUiSettings.gizmo.mode;
     this._gizmoSpace = config?.gizmo?.space ?? defaultUiSettings.gizmo.space;
     this._projection = config?.cameraOptions?.projection ?? defaultUiSettings.cameraOptions.projection;
     this._fov = Number(config?.cameraOptions?.defaultFov ?? defaultUiSettings.cameraOptions.defaultFov);
-    this._reversedZ = Boolean(config?.renderPanel?.reversedZ ?? defaultUiSettings.renderPanel.reversedZ);
+    this._reversedZ = Boolean(renderSettings.renderer.reversedZ);
     this._near = Number(config?.cameraOptions?.defaultNear ?? defaultUiSettings.cameraOptions.defaultNear);
     this._far = this._reversedZ
       ? Infinity
@@ -77,9 +82,16 @@ export class ViewportToolbarPanel {
       }),
       this.eventBus.on('render:reversedZChanged', ({ reversedZ } = {}) => {
         this._reversedZ = Boolean(reversedZ);
-        const maxStandardFar = VTB_CFG.farScrubber.fallbackMax;
-        if (!this._reversedZ && (!Number.isFinite(this._far) || this._far > maxStandardFar)) {
-          this._far = maxStandardFar;
+        const maxStandardFar = Number(
+          this._getCameraOptions().maxFar ?? VTB_CFG.farScrubber.fallbackMax
+        );
+        const defaultStandardFar = Number(
+          this._getCameraOptions().defaultFar ?? VTB_CFG.farScrubber.fallbackDefault
+        );
+        if (this._reversedZ) {
+          this._far = Infinity;
+        } else if (!Number.isFinite(this._far) || this._far > maxStandardFar) {
+          this._far = defaultStandardFar;
         }
         this._syncState();
       }),
@@ -93,6 +105,14 @@ export class ViewportToolbarPanel {
         if (typeof mode === 'number') {
           this._viewMode = mode;
           this._syncState();
+        }
+      }),
+      this.eventBus.on('settings:keybindsChanged', ({ keybinds } = {}) => {
+        if (keybinds && typeof keybinds === 'object') this._applyKeybinds(keybinds);
+      }),
+      this.eventBus.on('config:loaded', ({ fileName, data } = {}) => {
+        if (fileName === 'keybinds.json' && data && typeof data === 'object') {
+          this._applyKeybinds(data);
         }
       }),
       this.eventBus.on('ui:scaleChanged', () => {
@@ -109,6 +129,58 @@ export class ViewportToolbarPanel {
     if (document.fonts?.ready) {
       document.fonts.ready.then(() => this.syncAdaptiveWidths());
     }
+  }
+
+  _getCameraOptions() {
+    return this._getCamCfg();
+  }
+
+  _applyKeybinds(next) {
+    this._keybinds = { ...defaultKeybinds, ...next };
+    this._refreshShortcuts();
+  }
+
+  /** Formatted shortcut for a logical action, e.g. `AltLeft+KeyN` -> `Alt+N`. Empty when unbound. */
+  _shortcutFor(action) {
+    if (!action) return '';
+    return formatKeyCombo(this._keybinds[action], '');
+  }
+
+  _makeShortcutEl(action) {
+    const el = document.createElement('span');
+    el.className = 'hud-vtb__shortcut';
+    el.dataset.action = action ?? '';
+    el.textContent = this._shortcutFor(action);
+    return el;
+  }
+
+  _titleWithShortcut(baseTitle, action) {
+    const base = String(baseTitle ?? '').replace(/\s*\([^)]*\)\s*$/, '');
+    const sc = this._shortcutFor(action);
+    return sc ? `${base} (${sc})` : base;
+  }
+
+  /** Re-renders every shortcut badge from the live keybind map, then re-measures adaptive widths. */
+  _refreshShortcuts() {
+    for (const el of this.el.querySelectorAll('.hud-vtb__shortcut[data-action]')) {
+      el.textContent = this._shortcutFor(el.dataset.action);
+    }
+    const tbCfg = this._getToolbarCfg();
+    for (const gm of tbCfg.gizmoModes ?? []) {
+      const btn = this._gizmoBtns.get(gm.id);
+      if (btn) btn.title = this._titleWithShortcut(gm.title ?? gm.label, gm.action);
+    }
+    if (this._spaceBtn) {
+      const spaceCfg = tbCfg.spaceToggle ?? {};
+      this._spaceBtn.title = this._titleWithShortcut(spaceCfg.title ?? '', spaceCfg.action);
+    }
+    if (this._projToggleBtn) {
+      this._projToggleBtn.title = this._titleWithShortcut(
+        VTB_CFG.cameraMenuLabels.projection,
+        PROJECTION_ACTION
+      );
+    }
+    this.syncAdaptiveWidths();
   }
 
   _getToolbarCfg() {
@@ -168,10 +240,20 @@ export class ViewportToolbarPanel {
   }
 
   _setAdaptiveButtonWidth(btn, candidateLabels, isDropdown = false) {
-    if (!btn || !Array.isArray(candidateLabels) || candidateLabels.length === 0) return;
+    if (!btn) return;
+    const maxWidth = this._measureMaxWidth(btn.className, candidateLabels, isDropdown);
+    if (maxWidth > 0) {
+      btn.style.width = `${maxWidth}px`;
+      btn.style.minWidth = `${maxWidth}px`;
+    }
+  }
+
+  /** Widest rendered width (CSS px, scale-normalised) among candidate labels/html for a class set. */
+  _measureMaxWidth(className, candidateLabels, isDropdown = false) {
+    if (!Array.isArray(candidateLabels) || candidateLabels.length === 0) return 0;
     const host = this.el.parentElement ?? document.body;
     const probe = document.createElement('span');
-    probe.className = btn.className;
+    probe.className = `${className} is-active`;
     probe.style.position = 'fixed';
     probe.style.visibility = 'hidden';
     probe.style.pointerEvents = 'none';
@@ -197,10 +279,23 @@ export class ViewportToolbarPanel {
       if (w > maxWidth) maxWidth = w;
     }
     probe.remove();
+    return maxWidth;
+  }
 
-    if (maxWidth > 0) {
-      btn.style.width = `${maxWidth}px`;
-      btn.style.minWidth = `${maxWidth}px`;
+  /** Makes every button in the set as wide as the widest one (current text included). */
+  _equalizeButtonWidths(buttons) {
+    const list = buttons.filter(Boolean);
+    if (list.length === 0) return;
+    for (const btn of list) {
+      btn.style.width = '';
+      btn.style.minWidth = '';
+    }
+    const candidates = list.map((btn) => ({ html: btn.innerHTML }));
+    const width = this._measureMaxWidth(list[0].className, candidates, false);
+    if (width <= 0) return;
+    for (const btn of list) {
+      btn.style.width = `${width}px`;
+      btn.style.minWidth = `${width}px`;
     }
   }
 
@@ -223,8 +318,8 @@ export class ViewportToolbarPanel {
       const row = document.createElement('button');
       row.type = 'button';
       row.className = 'hud-vtb__menu-item';
-      const sc = item.shortcut ? `<span class="hud-vtb__shortcut">${item.shortcut}</span>` : '';
-      row.innerHTML = `<span>${item.label}</span>${sc}`;
+      row.innerHTML = `<span>${item.label}</span>`;
+      row.appendChild(this._makeShortcutEl(item.action));
       row.addEventListener('click', () => {
         this._closeMenus();
         this.eventBus.emit('input:action:down', { action: item.action });
@@ -241,9 +336,9 @@ export class ViewportToolbarPanel {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'hud-vtb__seg-btn';
-      const sc = gm.shortcut ? `<span class="hud-vtb__shortcut">${gm.shortcut}</span>` : '';
-      btn.innerHTML = `<span>${gm.label}</span>${sc}`;
-      btn.title = gm.title ?? gm.label;
+      btn.innerHTML = `<span>${gm.label}</span>`;
+      btn.appendChild(this._makeShortcutEl(gm.action));
+      btn.title = this._titleWithShortcut(gm.title ?? gm.label, gm.action);
       btn.addEventListener('click', () => {
         this.eventBus.emit('gizmo:setMode', { mode: gm.id });
       });
@@ -253,12 +348,12 @@ export class ViewportToolbarPanel {
 
     // 3. COORDINATE SPACE TOGGLE
     const spaceCfg = tbCfg.spaceToggle ?? {};
-    const spaceShortcut = spaceCfg.shortcut ?? '';
     this._spaceBtn = document.createElement('button');
     this._spaceBtn.type = 'button';
     this._spaceBtn.className = 'hud-vtb__seg-btn';
-    this._spaceBtn.title = spaceCfg.title ?? '';
-    this._spaceBtn.innerHTML = `<span class="hud-vtb__space-text">${spaceCfg.globalLabel ?? ''}</span><span class="hud-vtb__shortcut">${spaceShortcut}</span>`;
+    this._spaceBtn.title = this._titleWithShortcut(spaceCfg.title ?? '', spaceCfg.action);
+    this._spaceBtn.innerHTML = `<span class="hud-vtb__space-text">${spaceCfg.globalLabel ?? ''}</span>`;
+    this._spaceBtn.appendChild(this._makeShortcutEl(spaceCfg.action));
     this._spaceBtn.addEventListener('click', () => {
       this.eventBus.emit('gizmo:toggleSpace');
     });
@@ -283,13 +378,42 @@ export class ViewportToolbarPanel {
     projLabel.textContent = VTB_CFG.cameraMenuLabels.projection;
     const projToggle = document.createElement('button');
     projToggle.type = 'button';
-    projToggle.className = 'hud-vtb__inline-toggle';
+    projToggle.className = 'hud-vtb__inline-toggle hud-vtb__seg-btn';
+    projToggle.innerHTML = `<span class="hud-vtb__proj-text"></span>`;
+    projToggle.appendChild(this._makeShortcutEl(PROJECTION_ACTION));
+    projToggle.title = this._titleWithShortcut(VTB_CFG.cameraMenuLabels.projection, PROJECTION_ACTION);
     projToggle.addEventListener('click', () => {
       const next = this._projection === 'perspective' ? 'orthographic' : 'perspective';
       this.eventBus.emit('camera:setProjection', { projection: next });
     });
     this._projToggleBtn = projToggle;
     projRow.append(projLabel, projToggle);
+
+    const fovScrubber = VTB_CFG.fovScrubber;
+    const fovRow = document.createElement('div');
+    fovRow.className = 'hud-vtb__form-row';
+    const fovLabel = document.createElement('span');
+    fovLabel.textContent = VTB_CFG.cameraMenuLabels.fov;
+    const fovInput = document.createElement('input');
+    fovInput.type = 'number';
+    fovInput.className = 'hud-vtb__num-input';
+    fovInput.step = String(fovScrubber.step);
+    fovInput.value = String(this._fov);
+    const fovLimits = () => ({
+      def: Number(camCfg.defaultFov ?? fovScrubber.fallbackDefault),
+      min: Number(camCfg.minFov ?? fovScrubber.fallbackMin),
+      max: Number(camCfg.maxFov ?? fovScrubber.fallbackMax),
+    });
+    fovInput.addEventListener('change', () => {
+      const { def, min, max } = fovLimits();
+      const raw = fovInput.value.trim();
+      const parsed = raw === '' ? def : Number(raw);
+      const next = Number.isFinite(parsed) ? clamp(parsed, min, max) : def;
+      fovInput.value = String(next);
+      this.eventBus.emit('camera:updateLens', { fov: next });
+    });
+    this._fovInput = fovInput;
+    fovRow.append(fovLabel, fovInput);
 
     const nearRow = document.createElement('div');
     nearRow.className = 'hud-vtb__form-row';
@@ -323,7 +447,9 @@ export class ViewportToolbarPanel {
     farInput.className = 'hud-vtb__num-input';
     farInput.value = Number.isFinite(this._far) ? String(this._far) : VTB_CFG.infinityDisplay;
     const commitFar = () => {
-      const def = Number(camCfg.defaultFar ?? farScrubber.fallbackDefault);
+      const def = this._reversedZ
+        ? Infinity
+        : Number(camCfg.defaultFar ?? farScrubber.fallbackDefault);
       const min = Number(camCfg.minFar ?? farScrubber.fallbackMin);
       const stdMax = Number(camCfg.maxFar ?? farScrubber.fallbackMax);
       const raw = farInput.value.trim().toLowerCase();
@@ -385,8 +511,8 @@ export class ViewportToolbarPanel {
       attachUeNumericScrubber({
         handleEl: handle,
         inputEl: farInput,
-        canDrag: () => Number.isFinite(this._far),
-        getValue: () => (Number.isFinite(this._far) ? this._far : farScrubber.fallbackMax),
+        // From Infinity the first drag turns it into a number: right clamps, left decreases normally.
+        getValue: () => (Number.isFinite(this._far) ? this._far : farScrubber.reversedZMax),
         getStep: () => farScrubber.step,
         getPrecision: () => farScrubber.precision,
         getMin: () => Number(camCfg.minFar ?? farScrubber.fallbackMin),
@@ -399,7 +525,23 @@ export class ViewportToolbarPanel {
       });
     }
 
-    camMenu.append(projRow, nearRow, farRow);
+    for (const handle of [fovLabel, fovInput]) {
+      attachUeNumericScrubber({
+        handleEl: handle,
+        inputEl: fovInput,
+        getValue: () => this._fov,
+        getStep: () => fovScrubber.step,
+        getPrecision: () => fovScrubber.precision,
+        getMin: () => fovLimits().min,
+        getMax: () => fovLimits().max,
+        setValue: (next) => {
+          fovInput.value = String(next);
+          this.eventBus.emit('camera:updateLens', { fov: next });
+        },
+      });
+    }
+
+    camMenu.append(projRow, fovRow, nearRow, farRow);
     this._menus.set('camera', camMenu);
     camWrap.append(this._cameraDropBtn, camMenu);
 
@@ -421,8 +563,8 @@ export class ViewportToolbarPanel {
       const row = document.createElement('button');
       row.type = 'button';
       row.className = 'hud-vtb__menu-item';
-      const sc = cm.shortcut ? `<span class="hud-vtb__shortcut">${cm.shortcut}</span>` : '';
-      row.innerHTML = `<span>${cm.label}</span>${sc}`;
+      row.innerHTML = `<span>${cm.label}</span>`;
+      row.appendChild(this._makeShortcutEl(cm.action));
       row.addEventListener('click', () => {
         this._closeMenus();
         this.eventBus.emit('pawn:setMode', { mode: cm.id });
@@ -451,7 +593,8 @@ export class ViewportToolbarPanel {
       const row = document.createElement('button');
       row.type = 'button';
       row.className = 'hud-vtb__menu-item';
-      row.innerHTML = `<span>${vm.label}</span><span class="hud-vtb__shortcut">${vm.shortcut}</span>`;
+      row.innerHTML = `<span>${vm.label}</span>`;
+      row.appendChild(this._makeShortcutEl(vm.action));
       row.addEventListener('click', () => {
         this._closeMenus();
         this.eventBus.emit('view:setMode', { mode: vm.mode });
@@ -584,7 +727,8 @@ export class ViewportToolbarPanel {
   syncAdaptiveWidths() {
     const tbCfg = this._getToolbarCfg();
     const spaceCfg = tbCfg.spaceToggle ?? {};
-    const spaceShortcut = spaceCfg.shortcut ?? '';
+    const spaceShortcut = this._shortcutFor(spaceCfg.action);
+    const projShortcut = this._shortcutFor(PROJECTION_ACTION);
     const projectionOptions = [
       VTB_CFG.projectionLabels.perspective,
       VTB_CFG.projectionLabels.orthographic,
@@ -603,7 +747,14 @@ export class ViewportToolbarPanel {
       false
     );
     this._setAdaptiveButtonWidth(this._cameraDropBtn, projectionOptions, true);
-    this._setAdaptiveButtonWidth(this._projToggleBtn, projectionOptions, false);
+    this._setAdaptiveButtonWidth(
+      this._projToggleBtn,
+      projectionOptions.map((label) => ({
+        html: `<span class="hud-vtb__proj-text">${label}</span><span class="hud-vtb__shortcut">${projShortcut}</span>`,
+      })),
+      false
+    );
+    this._equalizeButtonWidths([...this._gizmoBtns.values()]);
     this._setAdaptiveButtonWidth(
       this._controllerDropBtn,
       (tbCfg.controllerModes ?? []).map((c) => c.label),
@@ -617,6 +768,15 @@ export class ViewportToolbarPanel {
 
     for (const menuEl of this._menus.values()) {
       menuEl.style.minWidth = '';
+      // Keep the shortcut column as wide as the longest shortcut so every row lines up.
+      const shortcuts = [...menuEl.querySelectorAll('.hud-vtb__menu-item .hud-vtb__shortcut')];
+      if (shortcuts.length === 0) continue;
+      const width = this._measureMaxWidth(
+        'hud-vtb__shortcut',
+        shortcuts.map((el) => ({ html: el.textContent || '&nbsp;' })),
+        false
+      );
+      menuEl.style.setProperty('--vtb-shortcut-w', width > 0 ? `${width}px` : '0px');
     }
   }
 
@@ -651,10 +811,14 @@ export class ViewportToolbarPanel {
       this._cameraDropBtn.classList.remove('is-active');
     }
     if (this._projToggleBtn) {
-      this._projToggleBtn.textContent = projTitle;
+      const projTextEl = this._projToggleBtn.querySelector('.hud-vtb__proj-text');
+      if (projTextEl) projTextEl.textContent = projTitle;
       this._projToggleBtn.classList.remove('is-active');
     }
 
+    if (this._fovInput && document.activeElement !== this._fovInput) {
+      this._fovInput.value = String(Math.round(this._fov * 10) / 10);
+    }
     if (this._nearInput && document.activeElement !== this._nearInput) {
       this._nearInput.value = String(this._near);
     }

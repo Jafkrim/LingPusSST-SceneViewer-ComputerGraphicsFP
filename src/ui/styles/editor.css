@@ -321,3 +321,7 @@
   opacity: 0.25;
   pointer-events: none;
 }
+
+.hud-insp__light-grid input[type='color'].is-mixed {
+  opacity: 0.55;
+}
