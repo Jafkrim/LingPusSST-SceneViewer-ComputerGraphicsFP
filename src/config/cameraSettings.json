@@ -1,7 +1,7 @@
 {
   "camera": {
     "fov": 60,
-    "near": 0.3,
+    "near": 0.1,
     "far": 1000,
     "defaultOrthoSize": 12,
     "minAspect": 0.01,
@@ -95,7 +95,7 @@
     "fovRecoverySpeed": 25,
     "minFov": 15,
     "maxFov": 110,
-    "collisionRadius": 0.45,
+    "collisionRadius": 0.22,
     "collisionBounce": 0.25,
     "minPitchDeg": -85,
     "maxPitchDeg": 85
@@ -107,7 +107,10 @@
     "jumpSpeed": 6.5,
     "gravity": 18,
     "eyeHeight": 1.7,
-    "radius": 0.4,
+    "crouchEyeHeightRatio": 0.6,
+    "crouchSpeedMultiplier": 0.55,
+    "crouchSpeed": 12,
+    "radius": 0.2,
     "bob": {
       "enabled": true,
       "verticalAmplitude": 0.016,

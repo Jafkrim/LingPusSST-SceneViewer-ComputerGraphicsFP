@@ -195,7 +195,7 @@
     "lineWidthPx": 2.5
   },
   "gizmo": {
-    "mode": "none",
+    "mode": "translate",
     "space": "global",
     "size": 1.15,
     "planeOpacity": 0.28,

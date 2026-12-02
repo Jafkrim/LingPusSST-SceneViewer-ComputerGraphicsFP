@@ -4,7 +4,38 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>LingPusSST's Scene Viewer</title>
-    <link rel="icon" href="data:," />
+    <link rel="icon" id="app-icon" href="data:," />
+    <script>
+      const ICON = {
+        symbolColor       : '#ffffffff',  // color of the ∞ symbol
+        symbolThickness   : 12.5,         // thickness of the ∞ symbol's line
+        symbolSize        : 125,          // size of the ∞ symbol
+        backgroundColor   : '#243e80ff',  // color of the background
+        backgroundShape   : 'rounded',    // shape of the background ('square' | 'rounded' | 'circle')
+        backgroundRadius  : 12.5,         // corner radius of the background, used when backgroundShape is 'rounded'
+      };
+
+      const INFINITY_PATH =
+        'M20 50C20 28 44 28 50 50C56 72 80 72 80 50C80 28 56 28 50 50C44 72 20 72 20 50Z';
+
+      const radius =
+        ICON.backgroundShape === 'circle' ? 50
+        : ICON.backgroundShape === 'square' ? 0
+        : ICON.backgroundRadius;
+
+      const svg = `
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+          <rect width="100" height="100" rx="${radius}" fill="${ICON.backgroundColor}"/>
+          <path d="${INFINITY_PATH}"
+                transform="translate(50 50) scale(${ICON.symbolSize / 100}) translate(-50 -50)"
+                fill="none"
+                stroke="${ICON.symbolColor}"
+                stroke-width="${ICON.symbolThickness}"/>
+        </svg>`;
+
+      document.getElementById('app-icon').href =
+        'data:image/svg+xml,' + encodeURIComponent(svg.trim());
+    </script>
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>

@@ -10,6 +10,7 @@
   "spatialIndex": {
     "waistOffset": 0.05,
     "groundProbeMargin": 0.05,
-    "minCollisionDist": 0.000001
+    "minCollisionDist": 0.000001,
+    "collisionIterations": 4
   }
 }

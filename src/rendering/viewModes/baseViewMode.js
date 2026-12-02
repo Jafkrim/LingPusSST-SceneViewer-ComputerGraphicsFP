@@ -1,5 +1,5 @@
 /**
- * Base contract for diagnostic viewport view-mode strategies (Lit, Unlit, Wireframe, Lighting, Reflection, Collision).
+ * Base contract for diagnostic viewport view-mode strategies (Lit, Unlit, Wireframe, Lighting, Reflection).
  */
 export class BaseViewMode {
   constructor({ id, label = id } = {}) {

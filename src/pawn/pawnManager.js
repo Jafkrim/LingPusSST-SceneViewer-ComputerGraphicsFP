@@ -181,7 +181,15 @@ export class PawnManager {
         if (view) this.setViewPreset(view);
       }),
       this.eventBus.on('input:action:down', ({ action } = {}) => {
-        if (action === this._camCfg.resetFovAction) this.resetFov();
+        if (action !== this._camCfg.resetFovAction) return;
+        // Like the C / Z zoom keys: only while flying (Surveyor RMB fly), Drone or Walk. In Surveyor orbit the key is
+        // free for other tools (e.g. section cut).
+        const ctrl = this._activeController;
+        const canReset =
+          this._activeMode === 'drone' ||
+          this._activeMode === 'walk' ||
+          (this._activeMode === 'surveyor' && Boolean(ctrl?._isFlyActive?.()));
+        if (canReset) this.resetFov();
       }),
       this.eventBus.on('camera:updateLens', (patch = {}) => {
         this.updateLens(patch);

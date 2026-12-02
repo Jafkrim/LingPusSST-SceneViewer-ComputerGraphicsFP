@@ -23,9 +23,6 @@
   "view.mode.5": [
     "Digit8"
   ],
-  "view.mode.6": [
-    "Digit9"
-  ],
   "camera.fly.engage": [
     "Mouse2"
   ],
@@ -73,6 +70,9 @@
   ],
   "camera.jump": [
     "Space"
+  ],
+  "camera.crouch": [
+    "CapsLock"
   ],
   "camera.sprint": [
     "ShiftLeft"

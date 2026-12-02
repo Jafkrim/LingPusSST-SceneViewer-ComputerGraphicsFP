@@ -3,6 +3,7 @@ import cameraSettings from '@/config/cameraSettings.json';
 import { clamp } from '@/utils/math.js';
 import { BaseController } from './baseController.js';
 
+const _UP = new THREE.Vector3(0, 1, 0);
 const WALK_DEFAULTS = cameraSettings.walk;
 const BOB_DEFAULTS = WALK_DEFAULTS.bob ?? {};
 
@@ -45,6 +46,7 @@ const DEFAULT_ACTIONS = {
   zoomIn: 'camera.zoomIn',
   zoomOut: 'camera.zoomOut',
   jump: 'camera.jump',
+  crouch: 'camera.crouch',
   sprint: 'camera.sprint',
   slow: 'camera.slow',
   look: 'camera.look',
@@ -73,6 +75,10 @@ export class WalkController extends BaseController {
     this._horizVel = new THREE.Vector3();
     this._jumpCooldown = 0;
 
+    // Crouch is a toggled state; `_eyeHeight` eases between standing and crouched eye height.
+    this._crouched = false;
+    this._eyeHeight = Number(this.config.eyeHeight);
+
     // Head-bob state. The bob is a *visual* offset layered on top of the physics eye position:
     // it is removed before collision each frame and re-applied afterwards, so it never affects collision.
     this._bobPhase = 0;
@@ -96,6 +102,11 @@ export class WalkController extends BaseController {
     this._bindPointerLookEvents({
       onJump: () => this._tryJump(),
     });
+    this._listen('input:action:down', ({ action } = {}) => {
+      if (!this.active) return;
+      const crouch = this.config.actions.crouch;
+      if (crouch && action === crouch) this._toggleCrouch();
+    });
     this._listen('settings:cameraChanged', (patch = {}) => {
       if (patch.walk) this.configure(patch.walk);
     });
@@ -107,6 +118,28 @@ export class WalkController extends BaseController {
     this._grounded = false;
     this._kickVel += Number(this._bob().jumpTakeoffImpulse ?? BOB_DEFAULTS.jumpTakeoffImpulse ?? 0);
     return true;
+  }
+
+  /** Standing eye height minus the crouch drop (`crouchEyeHeightRatio` x `eyeHeight`). */
+  _targetEyeHeight() {
+    const stand = Number(this.config.eyeHeight);
+    return this._crouched ? stand * Number(this.config.crouchEyeHeightRatio ?? 0.6) : stand;
+  }
+
+  /** Toggle crouch. Standing up is refused while something solid is overhead. */
+  _toggleCrouch() {
+    if (this._crouched && !this._canStandUp()) return false;
+    this._crouched = !this._crouched;
+    return this._crouched;
+  }
+
+  _canStandUp() {
+    if (!this.spatialIndex?.collisionRaycast) return true;
+    const room = Number(this.config.eyeHeight) - this._eyeHeight;
+    if (room <= 1e-3) return true;
+    const head = this.camera.position.clone();
+    const hit = this.spatialIndex.collisionRaycast(head, new THREE.Vector3(0, 1, 0), room + 0.1);
+    return !hit;
   }
 
   _bob() {
@@ -140,11 +173,14 @@ export class WalkController extends BaseController {
   activate() {
     super.activate();
     this._syncAngles();
+    this._lastYaw = this._yaw;
     this._resetBobState();
     this._verticalVel = 0;
     this._grounded = false;
     this._horizVel.set(0, 0, 0);
     this._jumpCooldown = 0;
+    this._crouched = false;
+    this._eyeHeight = Number(this.config.eyeHeight);
     this._lookHeld = false;
     this.inputManager.requestPointerLock();
     this._syncCursorState();
@@ -181,6 +217,16 @@ export class WalkController extends BaseController {
       this.inputManager.setCursorHidden(locked);
     }
 
+    // Turning the view while moving: carry the ground velocity (and the inertia history derived from it) around
+    // with the yaw, so mouse turns never register as sudden acceleration (that is what made turning jaggy).
+    const yawDelta = this._yaw - (this._lastYaw ?? this._yaw);
+    this._lastYaw = this._yaw;
+    if (this._grounded && yawDelta !== 0) {
+      this._horizVel.applyAxisAngle(_UP, yawDelta);
+      this._prevHorizVel.applyAxisAngle(_UP, yawDelta);
+      this._accelSmooth.applyAxisAngle(_UP, yawDelta);
+    }
+
     this._recoverRoll(dt);
 
     const forward = new THREE.Vector3(-Math.sin(this._yaw), 0, -Math.cos(this._yaw));
@@ -194,7 +240,14 @@ export class WalkController extends BaseController {
     if (move.lengthSq() > 0) move.normalize();
 
     // Smooth locomotion: velocity accelerates toward the wanted speed (and eases to a stop) instead of snapping.
-    const speed = this.config.moveSpeed * this._getMoveSpeedMultiplier(true);
+    const crouchMult = this._crouched ? Number(this.config.crouchSpeedMultiplier ?? 0.55) : 1;
+    const speed = this.config.moveSpeed * this._getMoveSpeedMultiplier(true) * crouchMult;
+
+    // Ease the eye height toward the standing/crouched target (a stuck-under-ceiling stand-up stays crouched).
+    const eyeTarget = this._targetEyeHeight();
+    const eyeBlend = 1 - Math.exp(-Number(this.config.crouchSpeed ?? 12) * Math.min(dt, 0.05));
+    this._eyeHeight += (eyeTarget - this._eyeHeight) * eyeBlend;
+    if (Math.abs(eyeTarget - this._eyeHeight) < 1e-4) this._eyeHeight = eyeTarget;
     const hasInput = move.lengthSq() > 0;
     const air = this._grounded ? 1 : Number(this.config.airControl ?? 0.35);
     const target = move.multiplyScalar(speed);
@@ -226,7 +279,7 @@ export class WalkController extends BaseController {
       this.spatialIndex?.resolveWalk?.(
         this.camera.position,
         this.config.radius,
-        this.config.eyeHeight
+        this._eyeHeight
       )
     ) {
       if (this._verticalVel <= 0) {

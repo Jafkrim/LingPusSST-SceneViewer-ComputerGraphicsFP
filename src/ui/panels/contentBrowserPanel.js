@@ -52,7 +52,8 @@ export class ContentBrowserPanel {
     this.hierarchyVisible = Boolean(cbCfg.hierarchyVisible);
     this.filtersVisible = Boolean(cbCfg.filtersVisible);
     this._activeFilters = new Set(cbCfg.activeFilters ?? this.categories.map((c) => c.id));
-    this._expandedNodes = new Set(cbCfg.expandedNodes ?? CB_DEFAULTS.expandedNodes);
+    // The browser always opens at the root, so the tree starts compact (only the current folder's path is open).
+    this._expandedNodes = new Set(['']);
 
     this._currentPath = '';
     this._selectedKeys = new Set();
@@ -300,6 +301,8 @@ export class ContentBrowserPanel {
     if (this._currentPath && !this.assetResolver?.getDirectoryNode?.(this._currentPath)) {
       this._currentPath = '';
     }
+    // Refresh: open only the folder the user is in, fold everything else back.
+    this._compactTreeTo(this._currentPath);
     this._renderAll();
   }
 
@@ -387,6 +390,12 @@ export class ContentBrowserPanel {
     this._renderGrid();
   }
 
+  /** Collapses the tree to just the root and the ancestors of `logicalPath` (the folder the user is in). */
+  _compactTreeTo(logicalPath) {
+    this._expandedNodes.clear();
+    this._expandAncestors(logicalPath);
+  }
+
   _expandAncestors(logicalPath) {
     this._expandedNodes.add('');
     if (!logicalPath) return;
@@ -404,7 +413,7 @@ export class ContentBrowserPanel {
       .replace(/^\/+|\/+$/g, '');
 
     this._currentPath = clean;
-    this._expandAncestors(clean);
+    this._compactTreeTo(clean);
     this._selectedKeys.clear();
     this._lastAnchorKey = null;
 

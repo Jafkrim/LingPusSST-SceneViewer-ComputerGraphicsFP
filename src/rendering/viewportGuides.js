@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import defaultUiSettings from '@/config/uiSettings.json';
 import guideSettings from '@/config/guideSettings.json';
-import { clamp } from '@/utils/math.js';
-import { readThemeColor, readThemeNumber, readThemeToken } from '@/utils/themeColors.js';
+import { readThemeColorAlpha } from '@/utils/themeColors.js';
 
 const GUIDE_CFG = guideSettings.viewportGuides;
 const TOKEN_CFG = GUIDE_CFG.tokens;
@@ -33,7 +32,8 @@ const FLOOR_GRID_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uCameraPos;
   uniform vec3 uMinorColor;
   uniform vec3 uMajorColor;
-  uniform float uOpacity;
+  uniform float uMinorAlpha;
+  uniform float uMajorAlpha;
   uniform float uMinorScale;
   uniform float uMajorScale;
   uniform float uFadeStart;
@@ -57,9 +57,9 @@ const FLOOR_GRID_FRAGMENT_SHADER = /* glsl */ `
     float major = gridLineFactor(planeCoord, uMajorScale);
 
     vec3 col = mix(uMinorColor, uMajorColor, major);
-    float alpha = max(minor * uMinorWeight, major * uMajorWeight);
+    float alpha = max(minor * uMinorWeight * uMinorAlpha, major * uMajorWeight * uMajorAlpha);
 
-    float finalAlpha = alpha * distFade * uOpacity;
+    float finalAlpha = alpha * distFade;
     if (finalAlpha <= 0.002) discard;
 
     gl_FragColor = vec4(col, finalAlpha);
@@ -72,7 +72,8 @@ const ORTHO_GRID_FRAGMENT_SHADER = /* glsl */ `
 
   uniform vec3 uMinorColor;
   uniform vec3 uMajorColor;
-  uniform float uOpacity;
+  uniform float uMinorAlpha;
+  uniform float uMajorAlpha;
   uniform float uMinorScale;
   uniform float uMajorScale;
   uniform float uPlaneMode;
@@ -87,7 +88,7 @@ const ORTHO_GRID_FRAGMENT_SHADER = /* glsl */ `
     float major = gridLineFactor(planeCoord, uMajorScale);
 
     vec3 col = mix(uMinorColor, uMajorColor, major);
-    float alpha = max(minor * uMinorWeight, major * uMajorWeight) * uOpacity;
+    float alpha = max(minor * uMinorWeight * uMinorAlpha, major * uMajorWeight * uMajorAlpha);
     if (alpha <= 0.002) discard;
 
     gl_FragColor = vec4(col, alpha);
@@ -139,23 +140,24 @@ export class ViewportGuides {
     this._fadeEnd = config.fadeEnd ?? GUIDE_CFG.fadeEnd;
     this._axisExtent = config.axisExtent ?? GUIDE_CFG.axisExtent;
 
-    const initialMinor = config.minorColor
-      ? new THREE.Color(config.minorColor)
-      : readThemeColor(TOKEN_CFG.minor);
-    const initialMajor = config.majorColor
-      ? new THREE.Color(config.majorColor)
-      : readThemeColor(TOKEN_CFG.major);
-    const initialAxisX = config.axisXColor ?? readThemeToken(TOKEN_CFG.axisX);
-    const initialAxisY = config.axisYColor ?? readThemeToken(TOKEN_CFG.axisY);
-    const initialAxisZ = config.axisZColor ?? readThemeToken(TOKEN_CFG.axisZ);
-    const rawOpacity = config.opacity ?? readThemeNumber(TOKEN_CFG.opacity) ?? GUIDE_CFG.defaultOpacity;
-    const initialOpacity = clamp(rawOpacity, 0, 1);
+    // Every guide color token is a hex color whose optional alpha pair (#RRGGBBAA) is that guide's opacity.
+    const initialMinor = readThemeColorAlpha(TOKEN_CFG.minor);
+    const initialMajor = readThemeColorAlpha(TOKEN_CFG.major);
+    const initialAxisX = readThemeColorAlpha(TOKEN_CFG.axisX);
+    const initialAxisY = readThemeColorAlpha(TOKEN_CFG.axisY);
+    const initialAxisZ = readThemeColorAlpha(TOKEN_CFG.axisZ);
+    if (config.minorColor) initialMinor.color.set(config.minorColor);
+    if (config.majorColor) initialMajor.color.set(config.majorColor);
+    if (config.axisXColor) initialAxisX.color.set(config.axisXColor);
+    if (config.axisYColor) initialAxisY.color.set(config.axisYColor);
+    if (config.axisZColor) initialAxisZ.color.set(config.axisZColor);
 
     this._gridUniforms = {
       uCameraPos: { value: new THREE.Vector3() },
-      uMinorColor: { value: initialMinor },
-      uMajorColor: { value: initialMajor },
-      uOpacity: { value: initialOpacity },
+      uMinorColor: { value: initialMinor.color },
+      uMajorColor: { value: initialMajor.color },
+      uMinorAlpha: { value: initialMinor.alpha },
+      uMajorAlpha: { value: initialMajor.alpha },
       uMinorScale: { value: 1 / this._minorSpacing },
       uMajorScale: { value: 1 / (this._minorSpacing * this._majorEvery) },
       uFadeStart: { value: this._fadeStart },
@@ -172,7 +174,6 @@ export class ViewportGuides {
       x: initialAxisX,
       y: initialAxisY,
       z: initialAxisZ,
-      opacity: initialOpacity,
     });
 
     this.group.add(this.gridMesh, this.orthoGridXY, this.orthoGridYZ, this.axesGroup);
@@ -286,7 +287,8 @@ export class ViewportGuides {
       uniforms: {
         uMinorColor: this._gridUniforms.uMinorColor,
         uMajorColor: this._gridUniforms.uMajorColor,
-        uOpacity: this._gridUniforms.uOpacity,
+        uMinorAlpha: this._gridUniforms.uMinorAlpha,
+        uMajorAlpha: this._gridUniforms.uMajorAlpha,
         uMinorScale: this._gridUniforms.uMinorScale,
         uMajorScale: this._gridUniforms.uMajorScale,
         uPlaneMode: { value: plane === 'xy' ? 1 : 2 },
@@ -312,16 +314,16 @@ export class ViewportGuides {
     return mesh;
   }
 
-  _createAxisLine(points, colorValue, opacity, name) {
+  _createAxisLine(points, { color, alpha }, name) {
     const curve = new THREE.LineCurve3(points[0], points[1]);
     const sampled = curve.getPoints(GUIDE_CFG.axisSampleSegments);
     const geo = new THREE.BufferGeometry().setFromPoints(sampled);
 
     const mat = new THREE.ShaderMaterial({
       uniforms: {
-        uColor: { value: new THREE.Color(colorValue) },
+        uColor: { value: color.clone() },
         uCameraPos: this._gridUniforms.uCameraPos,
-        uOpacity: { value: opacity },
+        uOpacity: { value: alpha },
         uFadeStart: { value: this._fadeStart },
         uFadeEnd: { value: this._fadeEnd },
       },
@@ -337,7 +339,7 @@ export class ViewportGuides {
     return { line, geo, mat };
   }
 
-  _createInfiniteAxes({ x, y, z, opacity }) {
+  _createInfiniteAxes({ x, y, z }) {
     const group = new THREE.Group();
     group.name = GUIDE_CFG.axesGroupName;
     const ext = this._axisExtent;
@@ -345,19 +347,16 @@ export class ViewportGuides {
     const xAxis = this._createAxisLine(
       [new THREE.Vector3(-ext, 0, 0), new THREE.Vector3(ext, 0, 0)],
       x,
-      opacity,
       GUIDE_CFG.axisXName
     );
     const yAxis = this._createAxisLine(
       [new THREE.Vector3(0, -ext, 0), new THREE.Vector3(0, ext, 0)],
       y,
-      opacity,
       GUIDE_CFG.axisYName
     );
     const zAxis = this._createAxisLine(
       [new THREE.Vector3(0, 0, -ext), new THREE.Vector3(0, 0, ext)],
       z,
-      opacity,
       GUIDE_CFG.axisZName
     );
 
@@ -373,25 +372,19 @@ export class ViewportGuides {
   }
 
   syncThemeTokens() {
-    const minor = readThemeToken(TOKEN_CFG.minor);
-    const major = readThemeToken(TOKEN_CFG.major);
-    const opacity = readThemeNumber(TOKEN_CFG.opacity);
-    const axX = readThemeToken(TOKEN_CFG.axisX);
-    const axY = readThemeToken(TOKEN_CFG.axisY);
-    const axZ = readThemeToken(TOKEN_CFG.axisZ);
+    const minor = readThemeColorAlpha(TOKEN_CFG.minor);
+    const major = readThemeColorAlpha(TOKEN_CFG.major);
+    this._gridUniforms.uMinorColor.value.copy(minor.color);
+    this._gridUniforms.uMinorAlpha.value = minor.alpha;
+    this._gridUniforms.uMajorColor.value.copy(major.color);
+    this._gridUniforms.uMajorAlpha.value = major.alpha;
 
-    if (minor) this._gridUniforms.uMinorColor.value.setStyle(minor);
-    if (major) this._gridUniforms.uMajorColor.value.setStyle(major);
-    if (opacity !== null) {
-      const clamped = clamp(opacity, 0, 1);
-      this._gridUniforms.uOpacity.value = clamped;
-      for (const mat of Object.values(this._axisMaterials)) {
-        mat.uniforms.uOpacity.value = clamped;
-      }
+    for (const key of ['x', 'y', 'z']) {
+      const axis = readThemeColorAlpha(TOKEN_CFG[`axis${key.toUpperCase()}`]);
+      const uniforms = this._axisMaterials[key].uniforms;
+      uniforms.uColor.value.copy(axis.color);
+      uniforms.uOpacity.value = axis.alpha;
     }
-    if (axX) this._axisMaterials.x.uniforms.uColor.value.setStyle(axX);
-    if (axY) this._axisMaterials.y.uniforms.uColor.value.setStyle(axY);
-    if (axZ) this._axisMaterials.z.uniforms.uColor.value.setStyle(axZ);
   }
 
   _syncGridOrientation(camera) {

@@ -23,11 +23,9 @@
     "axisSampleSegments": 128,
     "minorLineWeight": 0.45,
     "majorLineWeight": 0.85,
-    "defaultOpacity": 0.8,
     "tokens": {
       "minor": "--viewport-grid-minor",
       "major": "--viewport-grid-major",
-      "opacity": "--viewport-grid-opacity",
       "axisX": "--viewport-axis-x",
       "axisY": "--viewport-axis-y",
       "axisZ": "--viewport-axis-z"

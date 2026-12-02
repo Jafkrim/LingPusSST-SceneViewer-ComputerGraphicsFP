@@ -41,7 +41,7 @@ const GROUP_RULES = Object.freeze([
   {
     id: 'cameraMove',
     title: 'Camera › Move',
-    prefixes: ['camera.move', 'camera.jump', 'camera.sprint', 'camera.slow'],
+    prefixes: ['camera.move', 'camera.jump', 'camera.crouch', 'camera.sprint', 'camera.slow'],
   },
   {
     id: 'cameraLook',
