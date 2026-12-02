@@ -22,7 +22,9 @@ npm-debug.log*
 Thumbs.db
 
 # User data
-saved/*
-!saved/.gitkeep
-content/userContent/*
-!content/userContent/.gitkeep
+saved/**
+!saved/**/
+!saved/**/.gitkeep
+content/userContent/**
+!content/userContent/**/
+!content/userContent/**/.gitkeep
