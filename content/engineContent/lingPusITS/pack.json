@@ -2,6 +2,6 @@
   "id": "lingPusITS",
   "name": "Lingkar Perpustakaan ITS Surabaya",
   "version": "0.1.0",
-  "defaultScene": "scenes/lingpus-main.scene.json",
-  "dependsOn": []
+  "defaultScene": "scenes/lingpus-2026.scene.json",
+  "thumbnail": "thumbnails/thumb0.webp"
 }
