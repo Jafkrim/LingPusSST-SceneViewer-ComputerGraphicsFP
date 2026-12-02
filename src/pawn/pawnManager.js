@@ -359,7 +359,7 @@ export class PawnManager {
       return;
     }
     const speed = Math.max(0.1, Number(this._camCfg.fovSmoothSpeed ?? 9));
-    this._applyFov(current + diff * (1 - Math.exp(-speed * Math.min(dt, 0.1))));
+    this._applyFov(current + diff * (1 - Math.exp(-speed * dt)));
   }
 
   resetFov() {

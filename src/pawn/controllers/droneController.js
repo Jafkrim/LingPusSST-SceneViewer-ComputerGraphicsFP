@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import cameraSettings from '@/config/cameraSettings.json';
 import { clamp } from '@/utils/math.js';
+import { splitDelta } from '@/utils/timestep.js';
 import { BaseController } from './baseController.js';
 
-const CAM_DEFAULTS = cameraSettings.camera;
 const DRONE_DEFAULTS = cameraSettings.drone;
 
 const DEFAULT_ACTIONS = {
@@ -87,11 +87,20 @@ export class DroneController extends BaseController {
     this.inputManager.exitPointerLock();
   }
 
-  update(dt) {
+  update(dt, ctx) {
     if (!this.active) return;
-    const clampedDt = Math.min(dt, CAM_DEFAULTS.maxDt);
 
-    this._updateFovZoom(clampedDt);
+    this._updateFovZoom(dt);
+    this._applyLook();
+
+    // Frame-rate independence: integrate the flight model in equal sub-steps (<= physics step), so the
+    // spring/thrust/drag response and collisions are the same at any fps and never blow up on slow frames.
+    const { steps, stepDt } = splitDelta(dt, ctx?.physicsMaxStep, ctx?.maxPhysicsSteps);
+    for (let i = 0; i < steps; i += 1) this._step(stepDt);
+  }
+
+  /** Mouse look (raw per-frame pixel delta) feeds the target angles once per frame, not per sub-step. */
+  _applyLook() {
 
     const a = this.config.actions;
     const locked = Boolean(this.inputManager.isPointerLocked);
@@ -113,6 +122,13 @@ export class DroneController extends BaseController {
     } else {
       this.inputManager.setCursorHidden(locked);
     }
+
+  }
+
+  _step(clampedDt) {
+    const a = this.config.actions;
+    const minPitch = THREE.MathUtils.degToRad(this.config.minPitchDeg);
+    const maxPitch = THREE.MathUtils.degToRad(this.config.maxPitchDeg);
 
     // Second-order rotational inertia (motor torque lag + angular damping)
     const damping = Math.max(1, Number(this.config.angularDamping ?? DRONE_DEFAULTS.angularDamping));
@@ -174,8 +190,12 @@ export class DroneController extends BaseController {
     const upVel = upDir.clone().multiplyScalar(upSpeed);
     const planarVel = this._velocity.clone().sub(upVel);
 
-    planarVel.multiplyScalar(Math.exp(-this.config.horizontalDrag * clampedDt));
-    upVel.multiplyScalar(Math.exp(-this.config.verticalDrag * clampedDt));
+    // Flight-controller braking: with the stick released on an axis, the drone tips against its motion and stops
+    // (extra damping on top of aerodynamic drag), instead of coasting.
+    const brakeH = Number(this.config.brakeHorizontal ?? 0) * (1 - Math.min(1, planarInput.length()));
+    const brakeV = Number(this.config.brakeVertical ?? 0) * (verticalInput === 0 ? 1 : 0);
+    planarVel.multiplyScalar(Math.exp(-(this.config.horizontalDrag + brakeH) * clampedDt));
+    upVel.multiplyScalar(Math.exp(-(this.config.verticalDrag + brakeV) * clampedDt));
 
     // Soft speed cap: excess speed bleeds off (like extra drag) instead of being clipped in one frame.
     const overspeedRate = Number(this.config.overspeedDamping ?? DRONE_DEFAULTS.overspeedDamping ?? 2.5);

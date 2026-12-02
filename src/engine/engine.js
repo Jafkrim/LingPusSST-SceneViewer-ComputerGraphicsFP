@@ -13,6 +13,8 @@ export class Engine {
 
     this.maxDelta = config.maxDelta ?? engineSettings.loop.maxDelta;
     this.pixelRatioCap = config.pixelRatioCap ?? engineSettings.loop.pixelRatioCap;
+    this.physicsMaxStep = config.physicsMaxStep ?? engineSettings.loop.physicsMaxStep ?? 1 / 60;
+    this.maxPhysicsSteps = config.maxPhysicsSteps ?? engineSettings.loop.maxPhysicsSteps ?? 30;
 
     this.width = Math.max(1, canvas.clientWidth || window.innerWidth);
     this.height = Math.max(1, canvas.clientHeight || window.innerHeight);
@@ -20,6 +22,7 @@ export class Engine {
 
     this.elapsed = 0;
     this.delta = 0;
+    this.rawDelta = 0;
     this.frameCount = 0;
     this.running = false;
 
@@ -135,6 +138,9 @@ export class Engine {
 
       const rawDt = (now - this._lastTime) / 1000;
       this._lastTime = now;
+      this.rawDelta = Math.max(0, rawDt);
+      // maxDelta only guards against huge stalls (tab switch / debugger); it is far above any real frame time
+      // so game speed stays real-time even at very low fps.
       this.delta = clamp(rawDt, 0, this.maxDelta);
       this.elapsed += this.delta;
       this.frameCount += 1;
@@ -143,6 +149,9 @@ export class Engine {
 
       const ctx = {
         dt: this.delta,
+        rawDt: this.rawDelta,
+        physicsMaxStep: this.physicsMaxStep,
+        maxPhysicsSteps: this.maxPhysicsSteps,
         elapsed: this.elapsed,
         frame: this.frameCount,
         width: this.width,

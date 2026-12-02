@@ -58,6 +58,9 @@ export class SpatialIndex {
 
     this.sceneManager.worldGroup.traverse((obj) => {
       if (!obj.isMesh || !obj.geometry) return;
+      for (let n = obj; n; n = n.parent) {
+        if (n.name === 'ViewportGuides' || n.name === 'TransformGizmoRoot' || /grid|gizmo|guide/i.test(n.name || '') || n.material?.isShaderMaterial || n.userData?.isGizmo) return;
+      }
       if (!obj.geometry.boundsTree) {
         obj.geometry.boundsTree = new MeshBVH(obj.geometry);
       }
@@ -278,22 +281,39 @@ export class SpatialIndex {
     let grounded = false;
     const footY = eyePosition.y - eyeHeight;
 
-    // 1. Horizontal capsule/sphere wall push-out at waist height
-    const waistCenter = new THREE.Vector3(
-      eyePosition.x,
-      footY + radius + SPATIAL_CFG.waistOffset,
-      eyePosition.z
-    );
-    this.resolveSphere(waistCenter, radius);
-    eyePosition.x = waistCenter.x;
-    eyePosition.z = waistCenter.z;
+    // 1. Body push-out: waist, mid and head spheres. The head sphere follows the (crouch/jump) eye height,
+    //    so ceilings block jumps and crouching fits under tables.
+    this.ceilingHit = false;
+    const lowY = footY + radius + SPATIAL_CFG.waistOffset;
+    const headY = eyePosition.y - radius;
+    // Evenly spaced (<= 1.8 radii apart) so no horizontal surface (chair seat, table top) can slip between spheres.
+    const ys = [lowY];
+    if (headY > lowY) {
+      const n = Math.max(1, Math.ceil((headY - lowY) / (radius * 1.8)));
+      for (let k = 1; k <= n; k++) ys.push(lowY + ((headY - lowY) * k) / n);
+    }
+    const c = new THREE.Vector3();
+    for (let i = 0; i < ys.length; i++) {
+      c.set(eyePosition.x, ys[i], eyePosition.z);
+      const y0 = c.y;
+      this.resolveSphere(c, radius);
+      eyePosition.x = c.x;
+      eyePosition.z = c.z;
+      if (i > 0 && c.y < y0 - 1e-4) {
+        eyePosition.y += c.y - y0; // ceiling push-down
+        this.ceilingHit = true;
+      }
+    }
 
     // 2. Downward ground snap ray from waist to slightly below feet
-    const rayOrigin = new THREE.Vector3(eyePosition.x, footY + eyeHeight * 0.5, eyePosition.z);
+    // Only steps up to `stepHeight` are climbable; anything taller (chair seats, tables) must be jumped onto,
+    // so sprinting can no longer lift the player on top of it.
+    const stepHeight = Math.min(SPATIAL_CFG.stepHeight ?? 0.25, eyeHeight * 0.5);
+    const rayOrigin = new THREE.Vector3(eyePosition.x, footY + stepHeight, eyePosition.z);
     const hit = this.collisionRaycast(
       rayOrigin,
       new THREE.Vector3(0, -1, 0),
-      eyeHeight * 0.5 + SPATIAL_CFG.groundProbeMargin
+      stepHeight + SPATIAL_CFG.groundProbeMargin
     );
     if (hit && hit.point.y >= footY - SPATIAL_CFG.groundProbeMargin) {
       eyePosition.y = hit.point.y + eyeHeight;

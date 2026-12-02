@@ -22,6 +22,7 @@
     "--axis-x": "#ff0000",
     "--axis-y": "#00ff00",
     "--axis-z": "#0000ff",
+    "--viewmode-collision": "#1596a8",
     "--viewport-grid-minor": "#cbd5e1cc",
     "--viewport-grid-major": "#94a3b8cc",
     "--viewport-axis-x": "#ff0000cc",

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import cameraSettings from '@/config/cameraSettings.json';
 import { clamp } from '@/utils/math.js';
+import { splitDelta } from '@/utils/timestep.js';
 import { BaseController } from './baseController.js';
 
 const _UP = new THREE.Vector3(0, 1, 0);
@@ -195,12 +196,21 @@ export class WalkController extends BaseController {
     this.inputManager.exitPointerLock();
   }
 
-  update(dt) {
+  update(dt, ctx) {
     if (!this.active) return;
 
     this._clearBob();
     this._updateFovZoom(dt);
+    this._applyLook();
 
+    // Frame-rate independence: simulate in equal sub-steps no longer than the physics step, so jump height,
+    // acceleration, collision and head bob behave the same at 20 fps and 240 fps (and never tunnel on slow frames).
+    const { steps, stepDt } = splitDelta(dt, ctx?.physicsMaxStep, ctx?.maxPhysicsSteps);
+    for (let i = 0; i < steps; i += 1) this._step(stepDt);
+  }
+
+  /** Mouse look is raw pixel delta for this frame: applied exactly once per frame, never per sub-step. */
+  _applyLook() {
     const a = this.config.actions;
     const locked = Boolean(this.inputManager.isPointerLocked);
     const lookActive =
@@ -216,6 +226,11 @@ export class WalkController extends BaseController {
     } else {
       this.inputManager.setCursorHidden(locked);
     }
+  }
+
+  _step(dt) {
+    this._clearBob();
+    const a = this.config.actions;
 
     // Turning the view while moving: carry the ground velocity (and the inertia history derived from it) around
     // with the yaw, so mouse turns never register as sudden acceleration (that is what made turning jaggy).
@@ -275,13 +290,13 @@ export class WalkController extends BaseController {
     this._verticalVel -= this.config.gravity * dt;
     this.camera.position.y += this._verticalVel * dt;
 
-    if (
-      this.spatialIndex?.resolveWalk?.(
+    const walkGrounded = this.spatialIndex?.resolveWalk?.(
         this.camera.position,
         this.config.radius,
         this._eyeHeight
-      )
-    ) {
+      );
+    if (this.spatialIndex?.ceilingHit && this._verticalVel > 0) this._verticalVel = 0;
+    if (walkGrounded) {
       if (this._verticalVel <= 0) {
         this._verticalVel = 0;
         if (!this._grounded) this._jumpCooldown = Number(this.config.jumpCooldown ?? 0.5);

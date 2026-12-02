@@ -170,8 +170,9 @@ export class StatsPanel {
     this.setVisible(!this.visible);
   }
 
-  update(dt) {
+  update(dt, ctx) {
     if (!this.visible) return;
+    dt = ctx?.rawDt ?? dt;
 
     this._gpuTimer.poll();
     this._accumTime += dt;

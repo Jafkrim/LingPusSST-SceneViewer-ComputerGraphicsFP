@@ -5,6 +5,7 @@
     { "mode": 2, "id": "unlit", "label": "Unlit", "shortcut": "5", "action": "view.mode.2" },
     { "mode": 3, "id": "wireframe", "label": "Wireframe", "shortcut": "6", "action": "view.mode.3" },
     { "mode": 4, "id": "lighting", "label": "Lighting", "shortcut": "7", "action": "view.mode.4" },
-    { "mode": 5, "id": "reflection", "label": "Reflection", "shortcut": "8", "action": "view.mode.5" }
+    { "mode": 5, "id": "reflection", "label": "Reflection", "shortcut": "8", "action": "view.mode.5" },
+    { "mode": 6, "id": "collision", "label": "Collision", "shortcut": "9", "action": "view.mode.6" }
   ]
 }

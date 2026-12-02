@@ -1,6 +1,8 @@
 {
   "loop": {
-    "maxDelta": 0.05,
+    "maxDelta": 0.25,
+    "physicsMaxStep": 0.0166667,
+    "maxPhysicsSteps": 30,
     "pixelRatioCap": 2
   },
   "configStore": {

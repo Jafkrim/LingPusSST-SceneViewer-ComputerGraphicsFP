@@ -1,5 +1,6 @@
 import viewModesConfig from '@/config/viewModes.json';
 import { BaseViewMode } from './baseViewMode.js';
+import { CollisionViewMode } from './collisionViewMode.js';
 
 /** Registry mapping mode numbers/IDs from viewModes.json to diagnostic view-mode strategies. */
 export class ViewModeRegistry {
@@ -20,6 +21,7 @@ export class ViewModeRegistry {
 
     // Default Lit strategy (no-op pass-through)
     this.register('lit', new BaseViewMode({ id: 'lit', label: 'Lit' }));
+    this.register('collision', new CollisionViewMode());
   }
 
   register(id, strategy) {
