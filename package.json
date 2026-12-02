@@ -1,18 +1,22 @@
 {
-  "name": "lingpussst-sceneviewer-computergraphicsfp",
-  "version": "0.0.0",
+  "name": "lingpus",
+  "version": "0.1.0",
+  "description": "LingPusSST Scene Viewer: a Three.js scene player and editor for the Informatics Engineering 2026 Computer Graphics C final project",
   "private": true,
+  "license": "MIT",
   "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
+  "engines": {
+    "node": ">=22.12.0"
   },
-  "devDependencies": {
-    "vite": "^8.3.6"
+  "scripts": {
+    "start": "vite",
+    "dev": "vite"
   },
   "dependencies": {
     "three": "^0.187.0",
     "three-mesh-bvh": "^0.10.0"
+  },
+  "devDependencies": {
+    "vite": "^8.3.8"
   }
 }

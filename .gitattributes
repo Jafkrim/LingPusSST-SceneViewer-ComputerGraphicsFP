@@ -1,2 +1,22 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+* text=auto eol=lf
+
+# Audio
+*.m4a   binary
+*.mp3   binary
+*.ogg   binary
+*.wav   binary
+
+# Environment maps & textures
+*.exr   binary
+*.hdr   binary
+*.jpg   binary
+*.jpeg  binary
+*.ktx2  binary
+*.png   binary
+*.tga   binary
+*.webp  binary
+
+# Models
+*.bin   binary
+*.glb   binary
+*.gltf  text
