@@ -1,17 +1,19 @@
-import { fileURLToPath } from 'node:url';
+import project from './projectSettings.js';
 
-const root  = fileURLToPath(new URL('../../', import.meta.url));
-const scope = 'lingpus';
+const { scope } = project;
 
+// Default settings of every Vite plugin in source/tool/vite, keyed by the plugin's file name.
+// root: null = detected (the nearest folder above the tool that holds userSettings.rootMarker).
 export default {
   userSettings: {
-    root,
+    root          : null,
+    rootMarker    : 'package.json',
     file          : 'saved/config/vite.json',
   },
 
   contentScan: {
-    pluginName    : `${scope}:content`,
-    root,
+    pluginName    : `${scope}:content-scan`,
+    root          : null,
     contentDir    : 'content',
     publicPath    : 'content',
     gitAttributes : '.gitattributes',
@@ -51,9 +53,21 @@ export default {
     },
   },
 
+  savedSync: {
+    pluginName    : `${scope}:saved-sync`,
+    root          : null,
+    savedDir      : 'saved',
+    mountPath     : 'saved-sync',
+    virtualId     : 'virtual:saved-sync',
+    folders       : ['config'],
+    namePattern   : '^[A-Za-z0-9_-]+\\.json$',
+    protect       : ['vite.json'],
+    maxBytes      : 262144,
+  },
+
   sourceAppRoot: {
     pluginName    : `${scope}:source-app-root`,
-    root,
+    root          : null,
     appDir        : 'source/app',
     outDir        : 'dist',
     envDir        : '.',
@@ -61,5 +75,15 @@ export default {
     emptyOutDir   : true,
     port          : 12169,
     strictPort    : true,
+  },
+
+  sourceModuleScan: {
+    pluginName    : `${scope}:source-module-scan`,
+    root          : null,
+    moduleDir     : 'source/module',
+    moduleFile    : 'module.json',
+    entryFile     : 'module.js',
+    virtualId     : 'virtual:module-manifest',
+    reloadDelay   : 50,
   },
 };
