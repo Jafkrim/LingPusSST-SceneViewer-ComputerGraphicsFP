@@ -1,6 +1,6 @@
 import project from './projectSettings.js';
 
-const { scope } = project;
+const { scope, hiddenPrefix } = project;
 
 // Default settings of every Vite plugin in source/tool/vite, keyed by the plugin's file name.
 // root: null = detected (the nearest folder above the tool that holds userSettings.rootMarker).
@@ -15,6 +15,8 @@ export default {
     pluginName    : `${scope}:content-scan`,
     root          : null,
     contentDir    : 'content',
+    levels        : ['source', 'pack', 'folder'],
+    hiddenPrefix,
     publicPath    : 'content',
     gitAttributes : '.gitattributes',
     packFile      : 'pack.json',
@@ -77,10 +79,22 @@ export default {
     strictPort    : true,
   },
 
+  sourceConfigScan: {
+    pluginName    : `${scope}:source-config-scan`,
+    root          : null,
+    configDir     : 'source/config/module',
+    hiddenPrefix,
+    suffix        : 'Settings.js',
+    virtualId     : 'virtual:config-manifest',
+    reloadDelay   : 50,
+  },
+
   sourceModuleScan: {
     pluginName    : `${scope}:source-module-scan`,
     root          : null,
     moduleDir     : 'source/module',
+    levels        : ['group', 'module'],
+    hiddenPrefix,
     moduleFile    : 'module.json',
     entryFile     : 'module.js',
     virtualId     : 'virtual:module-manifest',

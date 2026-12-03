@@ -4,7 +4,7 @@ import { settingsMerge } from './lib/settingsMerge.js';
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 export default function settingsBind({ changeEvent }, { saved, save, folder, bus, log }) {
-  // defaults < saved/<folder>/<id>.json < runtime. Defaults come from module.json "settings".
+  // defaults < saved/<folder>/<id>.json < runtime. Defaults come from source/config/module/<id>Settings.js.
   async function open(id, defaults) {
     const keys   = Object.keys(defaults);
     const stored = keys.length ? ((await saved.read(folder, id)) ?? {}) : {};

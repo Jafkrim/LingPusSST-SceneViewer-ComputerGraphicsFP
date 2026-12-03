@@ -37,7 +37,6 @@ export function manifestRead(modules, { identityKeys, defaults, phases, anyMode,
     fallback('requires',    isList(entry.requires),                               []);
     fallback('parts',       isPlain(entry.parts),                                 {});
     fallback('contributes', isPlain(entry.contributes),                           {});
-    fallback('settings',    isPlain(entry.settings),                              {});
 
     out.push(entry);
   }

@@ -50,7 +50,6 @@ export default {
       requires      : [],
       parts         : {},
       contributes   : {},
-      settings      : {},
     },
   },
 

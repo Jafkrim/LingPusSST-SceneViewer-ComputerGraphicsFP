@@ -11,10 +11,11 @@ This repository is the **project scaffold, build tooling and the application ker
 | `source/app/index.html` | Present. Title `LingPusSST's Scene Viewer`, links `./style.css`, loads `./main.js` as a module. |
 | `source/app/main.js` | Hands the two virtual modules to `bootStart`. |
 | `source/app/style.css` | Empty file. |
-| `source/core/` | The kernel: lifecycles only (modes, modules, loop, bus, services, scopes, settings, session). See [Core](#core-sourcecore). Tested headless with Node; not yet run in a browser or under Vite. |
-| `source/config/` | The default settings: `projectSettings.js`, `viteSettings.js`, `coreSettings.js`. Plain data, see [Settings and local overrides](#settings-and-local-overrides). |
-| `source/module/`, `source/ui-kit/` | Empty (only `.gitkeep`). |
-| `source/tool/vite/` | Four Vite plugins, a settings resolver and 15 helpers. Build-time only. |
+| `source/core/` | The kernel: lifecycles only (modes, modules, loop, bus, services, scopes, settings, session). See [Core](#core-sourcecore). Run headless under the Vite dev server (real manifests, a stub browser env); not yet run in a browser. |
+| `source/config/` | The default settings: `projectSettings.js`, `viteSettings.js`, `coreSettings.js`, and `module/<id>Settings.js` for each module. Plain data, see [Settings and local overrides](#settings-and-local-overrides). |
+| `source/module/` | Folder layout `<side>/<feature>/<id>/` only, see [Module folder layout](#module-folder-layout-side--feature--module). No module exists yet. |
+| `source/ui-kit/` | Empty (only `.gitkeep`). |
+| `source/tool/vite/` | Five Vite plugins, a settings resolver and 16 helpers. Build-time only. |
 | `content/engineContent/lingPusITS/` | One pack with `pack.json` and empty asset folders. |
 
 Because the pack's scene and thumbnail files do not exist yet, the dev server prints two warnings (see [Warnings](#warnings)).
@@ -27,7 +28,7 @@ Because the pack's scene and thumbnail files do not exist yet, the dev server pr
 2. [Project layout](#project-layout)
 3. [How the tooling fits together](#how-the-tooling-fits-together)
 4. [`contentScan`: content packs](#contentscan-content-packs)
-5. [`sourceModuleScan`: application modules](#sourcemodulescan-application-modules)
+5. [`sourceModuleScan`: application modules](#sourcemodulescan-application-modules) (and `sourceConfigScan`, its default settings)
 6. [`savedSync`: saved settings in dev](#savedsync-saved-settings-in-dev)
 7. [`sourceAppRoot`: project layout for Vite](#sourceapproot-project-layout-for-vite)
 8. [Core (`source/core`)](#core-sourcecore)
@@ -60,7 +61,7 @@ Dependencies: `three ^0.187.0`, `three-mesh-bvh ^0.10.0`. Dev dependency: `vite 
 
 ```text
 .
-├── vite.config.js              Registers the four plugins. No logic.
+├── vite.config.js              Registers the five plugins. No logic.
 ├── package.json
 ├── .editorconfig               UTF-8, LF, 2 spaces, final newline
 ├── .gitattributes              LF endings + the list of allowed asset extensions
@@ -72,16 +73,18 @@ Dependencies: `three ^0.187.0`, `three-mesh-bvh ^0.10.0`. Dev dependency: `vite 
 │   ├── config/                     Default settings, plain data read by tool and core
 │   │   ├── projectSettings.js          Values shared by all settings files (scope)
 │   │   ├── viteSettings.js             Default settings of every Vite plugin
-│   │   └── coreSettings.js             Default settings of every core system
+│   │   ├── coreSettings.js             Default settings of every core system
+│   │   └── module/                     <id>Settings.js: default settings of module <id> (autodetected)
 │   ├── core/                       The kernel (browser), see Core
-│   ├── module/                     One folder per module (module.json + module.js), empty for now
+│   ├── module/                     Modules as <side>/<feature>/<id>/ folders (module.json + module.js), empty for now
 │   ├── tool/vite/                  Build-time code (Node). Never part of the browser app.
 │   │   ├── settingsResolve.js          defaults + saved/config/vite.json + options
 │   │   ├── sourceAppRoot.js            Plugin
 │   │   ├── contentScan.js              Plugin
+│   │   ├── sourceConfigScan.js         Plugin
 │   │   ├── sourceModuleScan.js         Plugin
 │   │   ├── savedSync.js                Plugin
-│   │   └── lib/                        15 single-purpose helpers
+│   │   └── lib/                        16 single-purpose helpers
 │   └── ui-kit/                     Empty
 │
 ├── content/                    Scanned by contentScan
@@ -104,13 +107,14 @@ Dependencies: `three ^0.187.0`, `three-mesh-bvh ^0.10.0`. Dev dependency: `vite 
 `vite.config.js` registers, in this order:
 
 ```js
-plugins: [contentScan(), sourceModuleScan(), savedSync(), sourceAppRoot()]
+plugins: [contentScan(), sourceConfigScan(), sourceModuleScan(), savedSync(), sourceAppRoot()]
 ```
 
 | Plugin | Job |
 | --- | --- |
 | `contentScan` | Scans `content/`, serves it in dev, copies it into the build, exposes `virtual:content-manifest`. |
-| `sourceModuleScan` | Scans `source/module/*/module.json`, exposes `virtual:module-manifest` with one lazy `load()` per module. |
+| `sourceConfigScan` | Scans `source/config/module/<id>Settings.js`, exposes `virtual:config-manifest` with the default settings of each module. |
+| `sourceModuleScan` | Scans `source/module/<side>/<feature>/<id>/module.json`, exposes `virtual:module-manifest` with one lazy `load()` per module. |
 | `savedSync` | Dev only: lets the browser read and write `saved/config/*.json`, exposes `virtual:saved-sync` with the endpoint. |
 | `sourceAppRoot` | Makes `source/app/` the Vite root and sets build output, env folder and dev server port. |
 
@@ -248,10 +252,10 @@ The repository as it is now produces two warnings: `scenes/lingpus-2026.scene.js
 
 ## `sourceModuleScan`: application modules
 
-A module is a folder `source/module/<id>/` with a data file and, optionally, code:
+A module is a folder `source/module/<side>/<feature>/<id>/` with a data file and, optionally, code:
 
 ```text
-source/module/camera/
+source/module/player/camera/walk/
 ├── module.json     required. Read before any code runs.
 └── module.js       optional. default export is the module object (see Core). No file = data-only module.
 ```
@@ -263,13 +267,16 @@ import manifest from 'virtual:module-manifest';
 // { modules: [ { ...module.json, id: 'camera', load: () => import('/abs/path/module.js') }, ... ] }
 ```
 
-- The folder name is the module id. A different `id` in `module.json` is warned about and ignored.
+- The folder name is the module id. It must be unique across the whole tree (the second one is ignored with a warning). A different `id` in `module.json` is warned about and ignored.
+- The depth is `levels` in `viteSettings.js` (`['side', 'feature', 'module']`); the last level is the module id. A `module.json` at another depth (for example inside a module's `lib/`) is warned about and ignored. Folders starting with `.` are skipped, which is how a module is disabled.
 - `load` is `null` for a data-only module. Every `module.js` becomes its own chunk, loaded only when a mode needs it.
 - Contents of `module.json` are passed through untouched; `source/core` validates them (see [module.json](#modulejson)).
 - Folders starting with `.` are skipped.
 
 | Message | Cause |
 | --- | --- |
+| `<path>/module.json is at the wrong depth, ...` | The file is not in a `<side>/<feature>/<id>/` folder. |
+| `module id "<id>" is in both <a> and <b>, ...` | Two folders hold a module with the same name. |
 | `<id> has module.js but no module.json, ignored` | A code file without its data file. |
 | `<id>/module.json is not valid JSON: ...` | Parse error. The module is left out. |
 | `<id>/module.json must be a JSON object, ignored` | The file holds an array or a value. |
@@ -278,6 +285,68 @@ import manifest from 'virtual:module-manifest';
 Dev reload (full page, after a debounce): `module.json` added, removed or changed, and `module.js` added or removed. Editing the code of a `module.js` does not trigger the plugin's reload.
 
 ---
+
+### Module folder layout (side / feature / module)
+
+`source/module/` is a drop-in tree. The first level is the **side**: which app modes the modules under it belong to. The second is the **feature** area. The third is the **module**, a folder with `module.json` + `module.js`.
+
+| Side | App modes | Holds |
+| --- | --- | --- |
+| `common/` | more than one | Modules used by several modes: input, world, rendering, the camera host, content access, theme. |
+| `menu/` | `menu` | Main menu and settings screens. |
+| `player/` | `playing`, `paused` | Player cameras, HUD, pause menu, interaction. |
+| `editor/` | `editing` | Editor cameras, shell, panels, tools, inspector, save. |
+
+- Adding a feature to one mode means adding a folder under that side only, for example `player/camera/<id>/` or `editor/tools/<id>/`. Nothing else is edited.
+- A host (the module that owns a feature, such as `common/camera/rig`) never lists its plugins. Plugins register with it through a service and `contributes`/`parts`, so a host in `common/` serves plugins in `player/` and `editor/`.
+- Default settings of a module go in `source/config/module/<id>Settings.js`.
+- The folder is organisation; `appModes` in `module.json` is what the kernel uses to decide when a module runs. The side should match it: `player/` modules list only `playing` and/or `paused`, `editor/` only `editing`, `menu/` only `menu`, `common/` more than one. (Planned: a scanner warning for a mismatch. Not implemented.)
+- A thing with its own code, settings or lifecycle gets a folder. A thing that is only data (a camera preset, a view-mode entry) is an item in an existing `module.json` `contributes`.
+- Disable a module by renaming its folder to start with `.` (for example `.drone`).
+- Modules import only `source/shared/`, `source/ui-kit/` and their own files, never another module's files.
+- Module ids must be unique across the whole tree, descriptive (`sceneSave`, not `save`), and never `core` or `vite` (those names are taken by `saved/config/core.json` and `vite.json`).
+
+```text
+source/module/
+├── common/                  used by more than one mode
+│   ├── input/               keyboardMouse
+│   ├── world/               scene, spatial, sceneLoad
+│   ├── rendering/           pipeline, viewMode, lighting, lit, unlit, wireframe, collision
+│   ├── camera/              rig (host: registry, switching, state save/restore)
+│   ├── content/             contentSource
+│   └── ui/                  theme, pieMenu
+├── menu/
+│   └── screens/             mainMenu, settingsMenu
+├── player/
+│   ├── camera/              walk, drone
+│   ├── hud/                 playerHud
+│   ├── pause/               pauseMenu
+│   └── interaction/         interact, interactInfo, interactToggle, interactTeleport, interactSound
+└── editor/
+    ├── camera/              surveyor
+    ├── shell/               editorShell, sceneSave
+    ├── panels/              hierarchy, contentBrowser
+    ├── tools/               toolSelect, toolPlace, toolTransform
+    └── inspector/           inspector, inspectorTransform, inspectorLight, inspectorInteraction
+```
+
+The module names above are planned. `levels` in `viteSettings.js` must be `['side', 'feature', 'module']` for this layout.
+
+---
+
+### `sourceConfigScan`: default settings of a module
+
+Module code lives in `source/module/<side>/<feature>/<id>/`; its default settings live in `source/config/module/<id>Settings.js` (plain data, `export default { size: 3, ... }`). The plugin scans that folder and exposes `virtual:config-manifest`:
+
+```js
+import config from 'virtual:config-manifest';
+// { settings: { camera: { fov: 60 }, bloom: { strength: 0.4 } } }
+```
+
+- The file name is `<module id><suffix>`; the suffix (`Settings.js`) is `sourceConfigScan.suffix`.
+- The keys of the object are the valid setting names of that module (`ctx.settings.get('x')` of an unknown name throws).
+- A module without a settings file has no settings. A settings file without a module is warned about at boot.
+- Dev reload (full page): a settings file added or removed.
 
 ## `savedSync`: saved settings in dev
 
@@ -316,7 +385,7 @@ The kernel only knows lifecycles. It has no THREE, canvas, scene, input, UI or c
 ```text
 source/core/
 ├── settingsResolve.js   source/config/coreSettings.js < saved/config/core.json < options in code; unknown option throws
-├── settingsBind.js      per-module settings: module.json "settings" < saved/config/<id>.json < runtime
+├── settingsBind.js      per-module settings: source/config/module/<id>Settings.js < saved/config/<id>.json < runtime
 ├── settingsSave.js      writes only the diff from the defaults to saved/config/, debounced
 ├── bootStart.js         the only entry: wires everything, reads a launch request, enters the first mode, starts the loop
 ├── moduleRun.js         lifecycle: load, init once, activate / deactivate per mode, update, dispose; isolates failures
@@ -335,7 +404,7 @@ source/core/
 `source/app/main.js`:
 
 ```js
-bootStart({ manifest, saved });   // virtual:module-manifest, virtual:saved-sync
+bootStart({ manifest, config, saved });   // virtual:module-manifest, virtual:config-manifest, virtual:saved-sync
 ```
 
 `bootStart` loads `saved/config/core.json`, resolves every system's settings, validates the manifest, detects the modes, enters the start mode (or the mode in a launch request left by a reload) and starts the loop. Without `requestAnimationFrame` (tests) it does not start the loop; call `app.loop.tick(dt)`.
@@ -352,7 +421,8 @@ Keys are checked against `manifestRead` in `source/config/coreSettings.js`; unkn
 | `requires` | `[]` | Ids of modules that must be active in the same mode, or this module is skipped for that mode (with a warning naming them). |
 | `parts` | `{}` | `{ <partName>: [items] }`: items this module offers under a name it declares. |
 | `contributes` | `{}` | `{ <partName>: [items] }`: items added under another module's part name. |
-| `settings` | `{}` | Defaults of this module's settings. Also the list of valid setting names. |
+
+`module.json` holds wiring only. Default settings are in `source/config/module/<id>Settings.js` (see `sourceConfigScan`); a `settings` key in `module.json` is warned about as unknown.
 
 An item may carry its own `appModes`; otherwise it follows its module. Items of failed modules are not returned.
 
@@ -393,7 +463,7 @@ Modes are data in `modeSwitch` in `source/config/coreSettings.js`: `transitions`
 
 ### Detected, not configured
 
-Module list (scan), mode list (transitions plus every `appModes`), which modules run in the loop (those that export `update`), valid setting names (from `module.json`), unreachable modes and bad phase names (warned), a missing `requestAnimationFrame` and an unavailable settings endpoint (both degrade instead of crashing).
+Module list (scan), mode list (transitions plus every `appModes`), which modules run in the loop (those that export `update`), valid setting names (from `source/config/module/<id>Settings.js`), unreachable modes and bad phase names (warned), a missing `requestAnimationFrame` and an unavailable settings endpoint (both degrade instead of crashing).
 
 ---
 
@@ -403,9 +473,10 @@ All default settings live in `source/config/`, as plain data with no logic:
 
 | File | Holds | Read by |
 | --- | --- | --- |
-| `projectSettings.js` | Values every other settings file shares. Today: `scope` (`lingpus`), the prefix of plugin names, log tags and storage keys. | `viteSettings.js`, `coreSettings.js` |
-| `viteSettings.js` | Defaults of every Vite plugin, keyed by the plugin's file name (`contentScan`, `savedSync`, `sourceAppRoot`, `sourceModuleScan`), plus `userSettings`. | `source/tool/vite/settingsResolve.js` |
+| `projectSettings.js` | Values every other settings file shares. Today: `scope` (`lingpus`), the prefix of plugin names, log tags and storage keys; `hiddenPrefix` (`.`), files and folders that start with it are never scanned. | `viteSettings.js`, `coreSettings.js` |
+| `viteSettings.js` | Defaults of every Vite plugin, keyed by the plugin's file name (`contentScan`, `savedSync`, `sourceAppRoot`, `sourceConfigScan`, `sourceModuleScan`), plus `userSettings`. | `source/tool/vite/settingsResolve.js` |
 | `coreSettings.js` | Defaults of every core system, keyed by the system's file name, plus `userSettings`. | `source/core/settingsResolve.js` |
+| `module/<id>Settings.js` | Default settings of module `<id>`. One file per module, detected by `sourceConfigScan`. | `source/core/bootStart.js` (through `virtual:config-manifest`) |
 
 Rules for `source/config/`: files are named `<domain>Settings.js`, the keys inside are the file names of the code they configure, and they import nothing except other settings files. `source/tool/vite` and `source/core` each keep their own resolver (the two never import each other); both only import from `source/config/`.
 
@@ -454,6 +525,8 @@ Behaviour:
 | `pluginName` | `lingpus:content-scan` | Vite plugin name and log tag. |
 | `root` | `null` (detected) | Base for the paths below. |
 | `contentDir` | `content` | Folder to scan. |
+| `levels` | `['source', 'pack', 'folder']` | Names of the three folder levels below `contentDir`, in this order. Must be exactly three. |
+| `hiddenPrefix` | from `projectSettings.js` | Files and folders starting with it are skipped (for example `_off` turns a pack off). |
 | `publicPath` | `content` | URL prefix in dev and folder name inside `dist`. |
 | `gitAttributes` | `.gitattributes` | File that lists allowed extensions. |
 | `packFile` | `pack.json` | Pack metadata file name. |
@@ -464,13 +537,27 @@ Behaviour:
 | `mime` | see file | Extension → MIME type for the dev server. |
 | `fallbackMime` | `application/octet-stream` | MIME type for unknown extensions. |
 
+**`sourceConfigScan`**
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `pluginName` | `lingpus:source-config-scan` | Vite plugin name and log tag. |
+| `root` | `null` (detected) | Base for `configDir`. |
+| `configDir` | `source/config/module` | Folder with one settings file per module. |
+| `hiddenPrefix` | from `projectSettings.js` | Files starting with it are skipped. |
+| `suffix` | `Settings.js` | File name ending; what comes before it is the module id. |
+| `virtualId` | `virtual:config-manifest` | Import id of the manifest. |
+| `reloadDelay` | `50` | Reload debounce in ms. |
+
 **`sourceModuleScan`**
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `pluginName` | `lingpus:source-module-scan` | Vite plugin name and log tag. |
 | `root` | `null` (detected) | Base for `moduleDir`. |
-| `moduleDir` | `source/module` | Folder with one subfolder per module. |
+| `moduleDir` | `source/module` | Folder that holds the module folders. |
+| `levels` | `['side', 'feature', 'module']` | Names of the folder levels below `moduleDir`; the last one is the module id. Every module must be exactly this deep (names are only labels). |
+| `hiddenPrefix` | from `projectSettings.js` | Folders starting with it are skipped. |
 | `moduleFile` | `module.json` | Data file name. |
 | `entryFile` | `module.js` | Code file name. |
 | `virtualId` | `virtual:module-manifest` | Import id of the manifest. |
@@ -506,6 +593,7 @@ Small functions with one job each (`source/core/lib` follows the same rule for t
 | `fileServe.js` | Dev middleware that serves only allowed files, with Range, ETag/304 and HEAD. |
 | `fileEmit.js` | Emits the scanned files as build assets. |
 | `fileWatch.js` | Watches paths and, after a debounce, runs a callback, invalidates virtual modules and sends a full reload. |
+| `hiddenCheck.js` | Tells whether a name starts with the hidden prefix. |
 | `gitAttributesRead.js` | Reads the extensions from `*.<ext> <attribute>` lines of `.gitattributes`. |
 | `virtualModuleCreate.js` | Creates the `resolveId` and `load` pair for a virtual module. |
 | `pathNormalize.js` | Converts a path to forward slashes. |
@@ -525,6 +613,7 @@ File names are camelCase and read as **object + action**: the first words say wh
 | Name | Reads as |
 | --- | --- |
 | `sourceAppRoot` | in `source/app`, set the root |
+| `sourceConfigScan` | in `source/config`, scan |
 | `sourceModuleScan` | in `source/module`, scan |
 | `contentScan` | in `content/`, scan |
 | `savedSync` | for `saved/`, sync |
@@ -534,7 +623,7 @@ File names are camelCase and read as **object + action**: the first words say wh
 | `pathNormalize`, `pathContain` | for a path: normalize, contain check |
 | `projectRootFind` | for the project root: find |
 | `storageWrap`, `sessionKeep` | for storage: wrap; for the session: keep |
-| `virtualModuleCreate`, `gitAttributesRead` | for that thing: create, read |
+| `virtualModuleCreate`, `gitAttributesRead`, `hiddenCheck` | for that thing: create, read, check |
 | `requestBodyRead`, `savedServe` | for a request body: read; for saved files: serve |
 
 Exceptions, because a tool fixes the name or the file is data, not code:
@@ -575,7 +664,7 @@ Keys in the settings files equal the file names they configure (`sourceModuleSca
 - **Dev reload is a full page reload** when files are added or removed.
 - **`thumbnails` accepts `ktx2` and `tga`** in addition to common image formats, as configured in `source/config/viteSettings.js`.
 - **Settings and saves need the dev server**: `savedSync` is the only way the browser writes to `saved/`. Without it (not a supported mode) settings and the launch request fall back to defaults and `localStorage`.
-- **`source/core` is tested headless only**: it has not been run in a browser or under Vite yet, and the repository has no test runner.
+- **`source/core` is tested headless only**: it has been run under the Vite dev server with a stub browser environment, but not in a real browser, and the repository has no test runner.
 - **Services outlive deactivation**: a module's services stay until it is disposed, so their API must cope with the module being idle.
 - **The application is not implemented**: there are no modules yet, `style.css` is empty and `ui-kit` is empty.
 
@@ -589,13 +678,13 @@ MIT. See [LICENSE](LICENSE).
 
 ## Idea for later: target folder structure
 
-> **Idea for later, not implemented.** This is the planned layout once the application modules are written. Items marked **(new)** do not exist yet. Today `source/module/` is flat (`source/module/<id>/`); this layout needs `sourceModuleScan` to scan two levels (`source/module/<group>/<id>/`) and `shared/` and `ui-kit/` to be added to the import rules in [Naming convention](#naming-convention).
+> **Idea for later, not implemented.** This is the planned layout once the application modules are written. Items marked **(new)** do not exist yet. `source/module/<side>/<feature>/<id>/` is already scanned (three levels, see `levels` in `viteSettings.js`) and the empty slot folders exist; `shared/` and `ui-kit/` still need to be added to the import rules in [Naming convention](#naming-convention).
 
 ```text
 .
 ├── package.json                      # Project metadata, dependencies, and the single `dev` script.
 ├── package-lock.json                 # Locked dependency versions for identical installs.
-├── vite.config.js                    # Registers the four Vite plugins, no logic.
+├── vite.config.js                    # Registers the five Vite plugins, no logic.
 ├── README.md                         # Project documentation and architecture rules.
 ├── LICENSE                           # MIT license.
 ├── .editorconfig                     # Editor rules: UTF-8, LF, 2 spaces.
@@ -612,7 +701,8 @@ MIT. See [LICENSE](LICENSE).
 │   ├── config/                       # Default settings as plain data, no logic.
 │   │   ├── projectSettings.js        # Values shared by all settings (project scope name).
 │   │   ├── viteSettings.js           # Defaults of every Vite plugin.
-│   │   └── coreSettings.js           # Defaults of every core system (modes, phases, loop).
+│   │   ├── coreSettings.js           # Defaults of every core system (modes, phases, loop).
+│   │   └── module/                   # <id>Settings.js: default settings of module <id>, auto-detected.
 │   │
 │   ├── core/                         # Kernel: lifecycles only, no THREE, canvas or UI.
 │   │   ├── bootStart.js              # Single entry: wires everything and starts the loop.
@@ -638,51 +728,38 @@ MIT. See [LICENSE](LICENSE).
 │   │   ├── widget/ (new)             # registerSetting widgets (vector3, number, list-menu...).
 │   │   └── style/ (new)              # Token contract and default token values; widgets use only var(--token).
 │   │
-│   ├── module/                       # Features: <group>/<id>/ folders, auto-detected.
+│   ├── module/                       # Features: <side>/<feature>/<id>/ folders, auto-detected.
 │   │   │                             # Every module folder = module.json + module.js + optional lib/.
-│   │   ├── input/ (new)              # Group: user input.
-│   │   │   └── keyboardMouse/        # Keys, mouse, pointer lock, rebindable actions.
-│   │   ├── world/ (new)              # Group: scene data and spatial queries.
-│   │   │   ├── scene/                # Scene graph, entities, selection data.
-│   │   │   ├── spatial/              # BVH raycast and walk/drone collision.
-│   │   │   └── sceneLoad/            # Loads and unloads .scene.json files.
-│   │   ├── rendering/ (new)          # Group: drawing.
-│   │   │   ├── pipeline/             # Renderer, render passes, batching.
-│   │   │   ├── lighting/             # Light rig and time of day.
-│   │   │   └── viewMode/             # Lit, Unlit, Wireframe, Collision views.
-│   │   ├── camera/ (new)             # Group: cameras.
-│   │   │   ├── core/                 # Camera rig, controller registry, state save/restore.
-│   │   │   ├── walk/                 # First-person walking (player).
-│   │   │   ├── drone/                # Drone flight (player).
-│   │   │   └── surveyor/             # Orbit and fly camera (editor).
-│   │   ├── menu/ (new)               # Group: menu mode screens.
-│   │   │   ├── main/                 # Open scene, new scene, settings, close engine.
-│   │   │   └── settings/             # Settings screen, keybinds, theme choice.
-│   │   ├── player/ (new)             # Group: playing mode features.
-│   │   │   ├── hud/                  # Crosshair and interact prompt.
-│   │   │   ├── pause/                # Resume, open editor, quit to title.
-│   │   │   └── interact/             # Look at an object, press a key, run an action.
-│   │   ├── content/ (new)            # Group: content access.
-│   │   │   ├── source/               # Engine read-only and user writable rules.
-│   │   │   └── browser/              # Asset browser panel (editor).
-│   │   ├── editor/ (new)             # Group: editing mode tools.
-│   │   │   ├── shell/                # Editor layout, toolbar, play button.
-│   │   │   ├── hierarchy/            # Scene outliner tree.
-│   │   │   ├── inspector/            # Property panel including the Interaction section.
-│   │   │   ├── tools/                # Select, place and transform gizmo.
-│   │   │   └── save/                 # Save, Save As and the dirty flag.
-│   │   └── ui/ (new)                 # Group: shared UI systems.
-│   │       ├── theme/                # Owns token values: loads presets, applies them to :root, overrides ui-kit defaults.
-│   │       └── pie/                  # Radial pie menu.
+│   │   ├── common/                   # Side: used by more than one app mode.
+│   │   │   ├── input/                # keyboardMouse: keys, mouse, pointer lock, rebindable actions.
+│   │   │   ├── world/                # scene (graph, entities), spatial (BVH, collision), sceneLoad (.scene.json).
+│   │   │   ├── rendering/            # pipeline (renderer, canvas, batching), viewMode host, lighting, lit/unlit/wireframe/collision.
+│   │   │   ├── camera/               # rig: controller registry, switching, state save/restore (the host).
+│   │   │   ├── content/              # contentSource: engine read-only, user writable.
+│   │   │   └── ui/                   # theme (owns token values), pieMenu.
+│   │   ├── menu/                     # Side: menu mode only.
+│   │   │   └── screens/              # mainMenu (open, new, settings, close), settingsMenu.
+│   │   ├── player/                   # Side: playing and paused modes only.
+│   │   │   ├── camera/               # Drop-in player camera modes: walk, drone.
+│   │   │   ├── hud/                  # playerHud: crosshair, interact prompt.
+│   │   │   ├── pause/                # pauseMenu: resume, open editor, quit to title.
+│   │   │   └── interaction/          # interact (host) + drop-in actions: info, toggle, teleport, sound.
+│   │   └── editor/                   # Side: editing mode only.
+│   │       ├── camera/               # Drop-in editor camera modes: surveyor.
+│   │       ├── shell/                # editorShell (layout, toolbar, play button), sceneSave (save, save as, dirty flag).
+│   │       ├── panels/               # hierarchy, contentBrowser.
+│   │       ├── tools/                # Drop-in tools: toolSelect, toolPlace, toolTransform.
+│   │       └── inspector/            # inspector (host) + drop-in sections: transform, light, interaction.
 │   │
 │   └── tool/                         # Node-only code, never imported by the browser.
 │       └── vite/                     # Vite plugins and their settings resolver.
 │           ├── sourceAppRoot.js      # Makes source/app the Vite root and sets the dev port.
 │           ├── contentScan.js        # Scans content/ and builds the content manifest.
-│           ├── sourceModuleScan.js   # Scans source/module for module.json (needs 2-level update).
+│           ├── sourceConfigScan.js   # Scans source/config/module for <id>Settings.js.
+│           ├── sourceModuleScan.js   # Scans source/module/<side>/<feature>/<id>/ for module.json.
 │           ├── savedSync.js          # Dev endpoint to read and write saved/config.
 │           ├── settingsResolve.js    # Merges defaults, saved vite.json and code options.
-│           └── lib/                  # 15 single-purpose Node helpers.
+│           └── lib/                  # 16 single-purpose Node helpers.
 │               ├── directoryScan.js      # Scans a directory for files.
 │               ├── directoryWalk.js      # Lists every file under a folder.
 │               ├── fileEmit.js           # Emits files as build assets.
@@ -691,6 +768,7 @@ MIT. See [LICENSE](LICENSE).
 │               ├── fileWatch.js          # Watches files and triggers reload.
 │               ├── fileWrite.js          # Writes a file safely through a temp file.
 │               ├── gitAttributesRead.js  # Reads allowed extensions from .gitattributes.
+│               ├── hiddenCheck.js        # Checks a name against the hidden prefix.
 │               ├── pathContain.js        # Checks a path stays inside a folder.
 │               ├── pathNormalize.js      # Normalizes file paths.
 │               ├── projectRootFind.js    # Finds the project root.
@@ -720,7 +798,8 @@ MIT. See [LICENSE](LICENSE).
 
 Design notes for this layout:
 
-- **Groups.** `source/module/<group>/<id>/`: the module id is the folder name and must be unique across groups. Adding a feature means dropping in a folder with `module.json`; no list is edited.
+- **Side / feature / module.** `source/module/<side>/<feature>/<id>/`: the module id is the folder name and must be unique across the whole tree. The side groups modules by app mode (`common`, `menu`, `player`, `editor`). Adding a feature to one mode means dropping a folder under that side; no list is edited.
+- **App modes.** The kernel decides when a module runs from `appModes` in its `module.json`. The side should match it.
 - **`shared/` vs `tool/`.** `shared/` holds browser helpers; `tool/` holds Node build-time code only. Neither imports the other.
-- **Theme.** `ui-kit` widgets use only `var(--token)`. `module/ui/theme` owns the token values and overrides the `ui-kit` defaults at runtime. `ui-kit` never imports the theme module, and the theme module never imports widgets.
+- **Theme.** `ui-kit` widgets use only `var(--token)`. `module/ui/host/theme` owns the token values and overrides the `ui-kit` defaults at runtime. `ui-kit` never imports the theme module, and the theme module never imports widgets.
 - **Modules** talk to each other only through services, the bus and `parts`, never by importing another module's files.

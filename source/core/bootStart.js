@@ -23,9 +23,9 @@ import settingsBind         from './settingsBind.js';
 import settingsResolve      from './settingsResolve.js';
 import settingsSave         from './settingsSave.js';
 
-// The only entry of core. app/main.js passes the two virtual modules it imported.
+// The only entry of core. app/main.js passes the three virtual modules it imported.
 // options: per-system overrides, e.g. { loopRun: { maxDelta: 0.05 } }. env: browser globals, replaceable in tests.
-export default async function bootStart({ manifest, saved = {}, options = {}, env = globalThis } = {}) {
+export default async function bootStart({ manifest, config = {}, saved = {}, options = {}, env = globalThis } = {}) {
   const { folder, name } = settingsResolve('userSettings', options.userSettings);
   const client = savedFetch({ endpoint: saved.endpoint ?? null, fetch: env.fetch?.bind(env) });
   settingsLayerSet(await client.read(folder, name));
@@ -62,6 +62,16 @@ export default async function bootStart({ manifest, saved = {}, options = {}, en
 
   const parts = partCollect(entries, { anyMode: modes.anyMode, warn });
 
+  // default settings of a module: source/config/module/<id>Settings.js, detected by sourceConfigScan
+  const isPlain   = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const configs   = isPlain(config?.settings) ? config.settings : {};
+  const moduleIds = new Set(entries.map((entry) => entry.id));
+  for (const id of Object.keys(configs)) {
+    if (!moduleIds.has(id)) warn(`settings file for "${id}" has no module of that name`);
+    else if (!isPlain(configs[id])) warn(`settings file of module "${id}" must export an object, ignored`);
+  }
+  const defaultsOf = (id) => (isPlain(configs[id]) ? configs[id] : {});
+
   // modeSwitch and moduleRun need each other; contexts only reach the machine after both exist
   let machine;
   let runner;
@@ -77,7 +87,7 @@ export default async function bootStart({ manifest, saved = {}, options = {}, en
   const contextFor = async (entry) =>
     contextCreate(entry, {
       bus, services, session, scopes, parts, clock,
-      settings : await store.open(entry.id, entry.settings),
+      settings : await store.open(entry.id, defaultsOf(entry.id)),
       mode     : modeFacade,
       isFailed : (id) => runner.isFailed(id),
       log      : log.tag(entry.id),

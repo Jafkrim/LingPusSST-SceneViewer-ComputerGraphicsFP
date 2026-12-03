@@ -3,16 +3,13 @@ import { fileEmit }            from './lib/fileEmit.js';
 import { fileMatch }           from './lib/fileMatch.js';
 import { fileServe }           from './lib/fileServe.js';
 import { fileWatch }           from './lib/fileWatch.js';
+import { hiddenCheck }         from './lib/hiddenCheck.js';
 import { gitAttributesRead }   from './lib/gitAttributesRead.js';
 import { pathContain }         from './lib/pathContain.js';
 import { virtualModuleCreate } from './lib/virtualModuleCreate.js';
 import fs                      from 'node:fs';
 import path                    from 'node:path';
 import settingsResolve         from './settingsResolve.js';
-
-// content/<source>/<pack>/<folder>/...
-const levels      = ['source', 'pack', 'folder'];
-const folderDepth = levels.indexOf('folder');
 
 function packCheck(pack, { contentRoot, files, packRefs, hasPackFile, packFile, tag, warn }) {
   const label = `${tag} ${pack.source}/${pack.id}`;
@@ -29,17 +26,21 @@ function packCheck(pack, { contentRoot, files, packRefs, hasPackFile, packFile, 
   }
 }
 
-function scanContent({ contentRoot, urlPrefix, folders, packFile, packRefs, attrExts, tag, warn }) {
+// content/<source>/<pack>/<folder>/...  levels names these three depths, in this order
+function scanContent({ contentRoot, urlPrefix, levels, hiddenPrefix, folders, packFile, packRefs, attrExts, tag, warn }) {
+  const [sourceKey, packKey, folderKey] = levels;
+  const folderDepth = levels.indexOf(folderKey);
   const accepts = fileMatch(folders, attrExts);
 
   const records = directoryScan(contentRoot, {
     levels,
     accept: (r) => {
-      if (!r.folder) return Boolean(r.pack) && r.name === packFile;
+      if (hiddenCheck(r.name, hiddenPrefix) || r.dirs.some((d) => hiddenCheck(d, hiddenPrefix))) return false;
+      if (!r[folderKey]) return Boolean(r[packKey]) && r.name === packFile;
 
-      const ok = accepts(r.folder, r.name);
-      if (!ok && folders[r.folder] && !r.name.startsWith('.')) {
-        warn(`${tag} ignored ${r.rel}: not an allowed file for "${r.folder}"`);
+      const ok = accepts(r[folderKey], r.name);
+      if (!ok && folders[r[folderKey]]) {
+        warn(`${tag} ignored ${r.rel}: not an allowed file for "${r[folderKey]}"`);
       }
       return ok;
     },
@@ -50,11 +51,11 @@ function scanContent({ contentRoot, urlPrefix, folders, packFile, packRefs, attr
   const packFileSeen = new Set();
 
   for (const r of records) {
-    const key = `${r.source}/${r.pack}`;
+    const key = `${r[sourceKey]}/${r[packKey]}`;
     if (!packs.has(key)) {
       packs.set(key, {
-        id     : r.pack,
-        source : r.source,
+        id     : r[packKey],
+        source : r[sourceKey],
         url    : `${urlPrefix}${key}/`,
         meta   : null,
         assets : Object.fromEntries(Object.keys(folders).map((f) => [f, []])),
@@ -63,8 +64,8 @@ function scanContent({ contentRoot, urlPrefix, folders, packFile, packRefs, attr
     const pack = packs.get(key);
     files.add(r.file);
 
-    if (r.folder) {
-      pack.assets[r.folder].push([...r.dirs.slice(folderDepth), r.name].join('/'));
+    if (r[folderKey]) {
+      pack.assets[r[folderKey]].push([...r.dirs.slice(folderDepth), r.name].join('/'));
       continue;
     }
 
@@ -84,7 +85,9 @@ function scanContent({ contentRoot, urlPrefix, folders, packFile, packRefs, attr
 }
 
 export default function contentScan(options = {}) {
-  const { pluginName, root, contentDir, publicPath, gitAttributes, packFile, packRefs, virtualId, folders, mime, fallbackMime, reloadDelay } = settingsResolve('contentScan', options);
+  const { pluginName, root, contentDir, levels, hiddenPrefix, publicPath, gitAttributes, packFile, packRefs, virtualId, folders, mime, fallbackMime, reloadDelay } = settingsResolve('contentScan', options);
+
+  if (!Array.isArray(levels) || levels.length !== 3) throw new Error(`[settings] contentScan.levels must name three levels (source, pack, folder), got: ${JSON.stringify(levels)}`);
 
   const contentRoot = path.resolve(root, contentDir);
   const attrFile    = path.resolve(root, gitAttributes);
@@ -96,6 +99,8 @@ export default function contentScan(options = {}) {
     (index ??= scanContent({
       contentRoot,
       urlPrefix : `${viteConfig.base}${publicPath}/`,
+      levels,
+      hiddenPrefix,
       folders,
       packFile,
       packRefs,
