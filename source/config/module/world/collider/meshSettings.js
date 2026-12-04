@@ -4,5 +4,5 @@ export default {
 };
 
 export const ui = {
-  skipHidden : { type: 'checkbox', label: 'Hidden meshes do not collide', restart: true },
+  skipHidden : { type: 'checkbox', label: 'Hidden meshes do not collide' },
 };

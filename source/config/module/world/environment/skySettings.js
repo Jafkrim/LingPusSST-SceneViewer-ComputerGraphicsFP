@@ -3,5 +3,5 @@ export default {
 };
 
 export const ui = {
-  color: { type: 'color', label: 'Colour', restart: true },
+  color: { type: 'color', label: 'Colour' },
 };

@@ -12,5 +12,5 @@ export default {
 };
 
 export const ui = {
-  collider: { type: 'dropdown', label: 'Collider', options: { plugins: { host: 'world', kind: 'collider' } }, restart: true },
+  collider: { type: 'dropdown', label: 'Collider', options: { plugins: { host: 'world', kind: 'collider' } } },
 };

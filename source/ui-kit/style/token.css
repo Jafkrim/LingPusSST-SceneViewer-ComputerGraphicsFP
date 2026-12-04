@@ -11,4 +11,11 @@
   --lp-font-size        : 15px;
   --lp-space-unit       : 8px;
   --lp-radius           : 6px;
+  /* layout tokens: sizes of the shared widgets. Every one is a length, so a theme or a saved setting can change it. */
+  --lp-panel-narrow     : calc(var(--lp-space-unit) * 40);
+  --lp-panel-normal     : calc(var(--lp-space-unit) * 60);
+  --lp-panel-margin     : calc(var(--lp-space-unit) * 4);
+  --lp-card-width       : calc(var(--lp-space-unit) * 30);
+  --lp-ui-scale         : 1;   /* written by the theme module: the layers of the page are scaled by it, see app/style.css */
+  --lp-scrollbar-size   : calc(var(--lp-space-unit) * 1);
 }

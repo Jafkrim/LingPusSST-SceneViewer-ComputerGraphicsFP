@@ -4,10 +4,19 @@ export function activate(ctx, api) {
   if (!target) throw new Error(`lockTarget "${ctx.settings.get('lockTarget')}" is not in the page`);
 
   const locked = () => document.pointerLockElement === target;
-  const listen = (element, type, handler) => {
-    element.addEventListener(type, handler);
-    ctx.scope.add(() => element.removeEventListener(type, handler));
+  const listen = (element, type, handler, options) => {
+    element.addEventListener(type, handler, options);
+    ctx.scope.add(() => element.removeEventListener(type, handler, options));
   };
+
+  // The page zoom changes the size of every panel, so while blockZoom is on the ways to zoom from the page are stopped: ctrl/cmd + wheel,
+  // ctrl/cmd + a zoomKeys key, a two-finger pinch and the Safari gesture. (The zoom of the browser menu cannot be stopped; the layout then adapts.)
+  // The setting is read on every event, so changing it applies at once.
+  const zooming = () => ctx.settings.get('blockZoom');
+  listen(window,   'wheel',        (event) => { if (zooming() && (event.ctrlKey || event.metaKey)) event.preventDefault(); }, { passive: false });
+  listen(window,   'keydown',      (event) => { if (zooming() && (event.ctrlKey || event.metaKey) && ctx.settings.get('zoomKeys').includes(event.key)) event.preventDefault(); });
+  listen(window,   'touchmove',    (event) => { if (zooming() && event.touches.length > 1) event.preventDefault(); }, { passive: false });
+  for (const type of ['gesturestart', 'gesturechange']) listen(document, type, (event) => { if (zooming()) event.preventDefault(); });
 
   listen(window,   'keydown', (event) => { if (!event.repeat) api.press(event.code); });
   listen(window,   'keyup',   (event) => api.release(event.code));

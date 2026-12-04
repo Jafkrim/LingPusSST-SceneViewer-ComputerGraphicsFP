@@ -9,5 +9,5 @@ export default {
 };
 
 export const ui = {
-  colliderDefault : { type: 'dropdown', label: 'Default collider', options: { plugins: { host: 'world', kind: 'collider' } }, restart: true },
+  colliderDefault : { type: 'dropdown', label: 'Default collider', options: { plugins: { host: 'world', kind: 'collider' } } },
 };

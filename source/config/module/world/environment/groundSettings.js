@@ -9,8 +9,8 @@ export default {
 };
 
 export const ui = {
-  size      : { type: 'number', label: 'Size (m)', min: 10, max: 2000, step: 10, restart: true },
-  color     : { type: 'color', label: 'Colour', restart: true },
-  roughness : { type: 'slider', label: 'Roughness', min: 0, max: 1, step: 0.05, restart: true },
-  collider  : { type: 'dropdown', label: 'Collider', options: { plugins: { host: 'world', kind: 'collider' } }, restart: true },
+  size      : { type: 'number', label: 'Size (m)', min: 10, max: 2000, step: 10 },
+  color     : { type: 'color', label: 'Colour' },
+  roughness : { type: 'slider', label: 'Roughness', min: 0, max: 1, step: 0.05 },
+  collider  : { type: 'dropdown', label: 'Collider', options: { plugins: { host: 'world', kind: 'collider' } } },
 };

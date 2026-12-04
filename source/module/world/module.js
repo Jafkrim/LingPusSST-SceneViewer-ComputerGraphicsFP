@@ -7,6 +7,9 @@
 //   store.collider(name) the { shapes(object) } value of the collider plugin named `name`, or null
 //   store.solids        the solid set (lib/solidSet.js): store.solids.add(object, colliderName, owner) makes an object collide and returns remove()
 //   store.schemaVersion, store.spawnCategory   from the settings
+// Settings apply at once: when a setting of a plugin of this host changes, that plugin is stopped and started again with the new values, together
+// with the plugins built from it (setting restartAlso: plugin kind or id -> the kinds or ids that follow it). Changes that arrive together
+// (a slider, a reset) are joined after restartDelay ms. A plugin listed in inPlace reads its settings when it is used and is left running.
 // The scene id is <pack id>:<scene name>. It comes from the mode params (setting sceneParam), else the default scene of the setting defaultPack.
 // World service: scene, sceneId(), sceneName(), entities(), entity(id), spawn() -> { position, yaw } | null, serialize() -> scene object | null.
 // Spatial service (the questions about what is solid; positions are { x, y, z }): raycast(origin, direction, far), groundAt(origin, distance),
@@ -31,6 +34,45 @@ function sceneChoose(ctx) {
     ctx.log.warn(`scene "${asked}" is not in the content, the default scene is used`);
   }
   return content.defaultScene(ctx.settings.get('defaultPack'));
+}
+
+// the handles of the plugins of this host that are on show, in activation order
+const handlesOf = (ctx) => ctx.settings.get('kinds').flatMap((kind) => ctx.plugins(kind));
+
+// does `rule` (a plugin kind or a plugin id) name this handle?
+const named = (rule, handle) => rule === handle.id || rule === handle.kind;
+
+function restartWatch(ctx) {
+  const changed = new Set();
+  let timer = null;
+
+  const run = () => {
+    timer = null;
+    const handles = handlesOf(ctx);
+    const rules   = ctx.settings.get('restartAlso');
+    const hit     = new Set();
+
+    for (const id of changed) {
+      const source = handles.find((handle) => handle.id === id);
+      if (!source || ctx.settings.get('inPlace').includes(id)) continue;
+      hit.add(source);
+      for (const rule of [source.kind, source.id].flatMap((key) => rules[key] ?? [])) {
+        for (const handle of handles) if (named(rule, handle)) hit.add(handle);
+      }
+    }
+    changed.clear();
+
+    // stopped last-first, started again in order by the tracker
+    for (const handle of handles.filter((item) => hit.has(item)).reverse()) if (handle.active) handle.deactivate();
+    tracker.sync().catch((error) => ctx.log.error(`applying a setting failed: ${error.message}`));
+  };
+
+  ctx.on('settings:changed', ({ module }) => {
+    changed.add(module);
+    globalThis.clearTimeout(timer);
+    timer = globalThis.setTimeout(run, ctx.settings.get('restartDelay'));
+  });
+  ctx.scope.add(() => { globalThis.clearTimeout(timer); changed.clear(); });
 }
 
 export default {
@@ -84,6 +126,7 @@ export default {
     store.info.id = sceneChoose(ctx);
     tracker = pluginTrack(ctx, ctx.settings.get('kinds'), { api: { scene, store } });
     await tracker.start();
+    restartWatch(ctx);
   },
 
   update(frame) {

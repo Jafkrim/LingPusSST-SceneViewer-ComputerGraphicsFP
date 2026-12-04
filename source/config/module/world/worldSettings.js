@@ -6,7 +6,15 @@
 // pushIterations: how many times a capsule is pushed out of the solids per query (a corner needs more than one).
 // pushSlack: metres a capsule may sink into a surface before it is pushed (stops jitter and false "inside geometry" answers).
 // rayBackfaces: true: a ray also hits the back of a triangle. false: only the front, so the player never stands on the underside of a floor.
+// restartDelay: ms to wait after a setting changed, so a slider that is dragged applies once. A change in a plugin restarts that plugin and the ones its kind or id lists
+// in restartAlso (plugin kind or id -> kinds or ids that follow it: a builder or collider change rebuilds what was built from it). inPlace: plugins left running when their settings change.
 export default {
+  restartDelay   : 150,
+  restartAlso    : {
+    entity   : ['world.sceneLoad', 'world.spatial'],
+    collider : ['world.spatial', 'environment'],
+  },
+  inPlace        : ['world.sceneSerialize'],
   kinds          : ['entity', 'collider', 'system', 'environment'],
   schemaVersion  : 1,
   defaultPack    : 'lingPusITS',

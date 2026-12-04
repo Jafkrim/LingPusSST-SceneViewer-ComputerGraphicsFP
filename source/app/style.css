@@ -9,7 +9,17 @@ html, body {
   font: var(--lp-font-size) var(--lp-font-family);
 }
 
-#viewport, #hud, #editor, #screen, #popup { position: fixed; inset: 0; }
+#viewport { position: fixed; inset: 0; }
+/* the interface layers are laid out as if the window were 1/--lp-ui-scale larger and then scaled down (the theme module writes the scale: a zoomed page or a small window gets the layout of a normal one) */
+#hud, #editor, #screen, #popup {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: calc(100% / var(--lp-ui-scale));
+  height: calc(100% / var(--lp-ui-scale));
+  transform: scale(var(--lp-ui-scale));
+  transform-origin: 0 0;
+}
 #viewport canvas   { display: block; width: 100%; height: 100%; }
 #screen, #popup    { display: grid; place-items: center; }
 #screen:empty, #popup:empty { display: none; }

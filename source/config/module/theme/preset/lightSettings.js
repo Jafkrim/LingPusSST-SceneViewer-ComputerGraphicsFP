@@ -10,4 +10,9 @@ export default {
   fontSize        : '15px',
   spaceUnit       : '8px',
   radius          : '6px',
+  panelNarrow     : 'calc(var(--lp-space-unit) * 40)',
+  panelNormal     : 'calc(var(--lp-space-unit) * 60)',
+  panelMargin     : 'calc(var(--lp-space-unit) * 4)',
+  cardWidth       : 'calc(var(--lp-space-unit) * 30)',
+  scrollbarSize   : 'calc(var(--lp-space-unit) * 1)',
 };

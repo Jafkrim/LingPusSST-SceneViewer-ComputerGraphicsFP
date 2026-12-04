@@ -1,4 +1,6 @@
+// panelSize: width variant of the panel (normal, narrow, wide).
 export default {
+  panelSize : 'narrow',
   title : 'Paused',
   items : [
     { label: 'Resume',    mode: 'playing' },

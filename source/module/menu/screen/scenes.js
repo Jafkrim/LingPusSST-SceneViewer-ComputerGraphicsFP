@@ -1,0 +1,44 @@
+import { buttonCreate }  from '../../../ui-kit/widget/buttonCreate.js';
+import { itemCreate }    from '../../../ui-kit/widget/itemCreate.js';
+import { panelCreate }   from '../../../ui-kit/widget/panelCreate.js';
+import { shelfCreate }   from '../../../ui-kit/widget/shelfCreate.js';
+
+// The scene list ("world list"): one card per scene of the scanned content, in groups by source: the first shelf of the setting `shelves`
+// on top (built-in), the next below (the user's own). The cards of a group wrap onto more lines when the width is short; the body of the
+// panel scrolls when the groups are taller than the page, and Back stays in view. Choosing a card opens that scene in play.
+// A scene is opened by a full page reload with its id (the v1 way, see the World host contract), so the state is clean.
+export const appModes = ['menu'];
+
+export function activate(ctx, api) {
+  const get = ctx.settings.get;
+
+  return {
+    build() {
+      const content = ctx.service.require('content');
+      const scenes  = content.scenes();
+      const card    = (scene) => {
+        const pack = content.packs().find((item) => item.id === scene.pack);
+        return itemCreate({
+          label   : scene.name,
+          detail  : pack?.name ?? scene.pack,
+          picture : pack?.defaultScene === scene.id ? pack.thumbnail : null,
+          onClick : () => ctx.mode.request(get('mode'), { [get('sceneParam')]: scene.id }, { reload: true })
+            .catch((error) => ctx.log.error(`opening \"${scene.id}\" failed: ${error.message}`)),
+        });
+      };
+
+      return panelCreate({
+        title    : get('title'),
+        size     : get('panelSize'),
+        children : [shelfCreate({
+          groups: get('shelves').map(({ title, writable, empty }) => ({
+            title,
+            empty,
+            children: scenes.filter((scene) => scene.writable === writable).map(card),
+          })),
+        })],
+        footer   : [buttonCreate({ label: get('backLabel'), onClick: () => api.home() })],
+      });
+    },
+  };
+}

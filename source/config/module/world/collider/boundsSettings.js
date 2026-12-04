@@ -4,5 +4,5 @@ export default {
 };
 
 export const ui = {
-  margin : { type: 'number', label: 'Box margin (m)', min: 0, max: 5, step: 0.01, restart: true },
+  margin : { type: 'number', label: 'Box margin (m)', min: 0, max: 5, step: 0.01 },
 };
