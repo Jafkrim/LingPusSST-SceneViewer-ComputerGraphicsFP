@@ -25,12 +25,14 @@
   overflow: hidden;
 }
 .lp-panel--narrow { width: min(var(--lp-panel-narrow), calc(100% - var(--lp-panel-margin) * 2)); }
-.lp-panel--wide   { width: calc(100% - var(--lp-panel-margin) * 2); }
+.lp-panel--wide   { width: min(var(--lp-panel-wide), calc(100% - var(--lp-panel-margin) * 2)); }
 .lp-panel__title  { flex: none; margin: 0 0 calc(var(--lp-space-unit) * 2); font-size: 1.4em; }
 .lp-panel__body   { display: flex; flex-direction: column; flex: 1 1 auto; gap: var(--lp-space-unit); min-width: 0; min-height: 0; overflow: auto; }
 .lp-panel__body > * { flex-shrink: 0; }
 .lp-panel__footer { display: flex; flex: none; flex-direction: column; gap: var(--lp-space-unit); margin-top: calc(var(--lp-space-unit) * 2); }
 .lp-panel__footer:empty { display: none; }
+.lp-panel--message .lp-panel__title { margin: 0; text-align: center; }
+.lp-panel--message .lp-panel__body  { display: none; }
 
 /* a panel is not text to select, but what the user types in is */
 .lp-input { user-select: text; -webkit-user-select: text; }

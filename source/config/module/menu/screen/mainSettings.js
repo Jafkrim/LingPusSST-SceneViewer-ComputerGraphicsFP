@@ -4,7 +4,7 @@ export default {
   panelSize : 'narrow',
   title : "LingPusSST's Scene Viewer",
   items : [
-    { label: 'Play',     screen: 'scenes' },
+    { label: 'Open',     screen: 'scenes' },
     { label: 'Settings', screen: 'settings' },
     { label: 'Exit',     close: true, screen: 'closed' },
   ],

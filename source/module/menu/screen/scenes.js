@@ -11,6 +11,11 @@ export const appModes = ['menu'];
 
 export function activate(ctx, api) {
   const get = ctx.settings.get;
+  let shown = null;   // the panel this screen built last
+
+  // the list follows the content: when a scene file is added, renamed or removed while this list is on screen, it is built again
+  const off = ctx.service.require('content').onChange(() => { if (shown?.isConnected) api.refresh(); });
+  ctx.scope.add(off);
 
   return {
     build() {
@@ -27,7 +32,7 @@ export function activate(ctx, api) {
         });
       };
 
-      return panelCreate({
+      return (shown = panelCreate({
         title    : get('title'),
         size     : get('panelSize'),
         children : [shelfCreate({
@@ -38,7 +43,7 @@ export function activate(ctx, api) {
           })),
         })],
         footer   : [buttonCreate({ label: get('backLabel'), onClick: () => api.home() })],
-      });
+      }));
     },
   };
 }

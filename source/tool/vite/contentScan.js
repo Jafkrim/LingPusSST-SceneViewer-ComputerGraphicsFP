@@ -93,7 +93,7 @@ function scanContent({ contentRoot, urlPrefix, levels, hiddenPrefix, folders, pa
 }
 
 export default function contentScan(options = {}) {
-  const { pluginName, root, contentDir, levels, hiddenPrefix, publicPath, gitAttributes, packFile, packRefs, virtualId, folders, mime, fallbackMime, reloadDelay } = settingsResolve('contentScan', options);
+  const { pluginName, root, contentDir, levels, hiddenPrefix, publicPath, gitAttributes, packFile, packRefs, virtualId, folders, mime, fallbackMime, reloadDelay, reload, live } = settingsResolve('contentScan', options);
 
   if (!Array.isArray(levels) || levels.length !== 3) throw new Error(`[settings] contentScan.levels must name three levels (source, pack, folder), got: ${JSON.stringify(levels)}`);
 
@@ -117,8 +117,31 @@ export default function contentScan(options = {}) {
       warn      : (msg) => viteConfig.logger.warn(msg),
     }));
 
-  const virtual = virtualModuleCreate(virtualId, () =>
-    `export default ${JSON.stringify(getIndex().manifest, null, 2)};`);
+  // The manifest is one object that keeps its identity: a hot update (live) rewrites its content in place and tells the subscribers,
+  // so what the app holds stays current without a page reload. subscribe(fn) returns an unsubscribe function.
+  const virtual = virtualModuleCreate(virtualId, () => `
+const next = ${JSON.stringify(getIndex().manifest, null, 2)};
+let manifest  = next;
+let listeners = new Set();
+
+if (import.meta.hot) {
+  const data = import.meta.hot.data;
+  if (data.manifest) {
+    Object.assign(data.manifest, next);
+    manifest = data.manifest;
+  } else {
+    data.manifest = manifest;
+    data.listeners = listeners;
+  }
+  listeners = data.listeners;
+  import.meta.hot.accept();
+  if (data.updated) for (const fn of [...listeners]) fn(manifest);
+  data.updated = true;
+}
+
+export const subscribe = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
+export default manifest;
+`);
 
   return {
     name: pluginName,
@@ -146,6 +169,8 @@ export default function contentScan(options = {}) {
       fileWatch(server, {
         paths        : [contentRoot, attrFile],
         delay        : reloadDelay,
+        reload,
+        hot          : live,
         virtualIds   : [virtual.resolvedId],
         onInvalidate : () => { index = null; },
         shouldReload : (file, event) =>

@@ -2,6 +2,7 @@
 // A source plugin receives api = {} and returns { root, writable }: root is a folder name under content/, writable says whether the app may write there.
 // The id of a source is its file name. Provides the "content" service: sources() lists them, source(id) returns one (or null).
 // A source that returns something unusable is warned about and left out.
+// onChange(fn) tells when the scanned content changed while the app runs (the service named by setting watchService provides the subscription; without it nothing ever fires).
 // The service also lists the scanned packs and scenes: packs(), scenes(pack?), scene(id), sceneId(pack, name), defaultScene(pack).
 // A scene is { id, pack, name, source, writable, url }; its id is <pack id><idSeparator><name> (setting), never a path.
 import { pluginTrack } from '../../shared/plugin/pluginTrack.js';
@@ -29,6 +30,8 @@ export default {
       scene        : (id) => index().scene(id),
       sceneId      : (pack, name) => index().idOf(pack, name),
       defaultScene : (pack) => index().pack(pack)?.defaultScene ?? null,
+      // fn() is called when the scanned content changed (dev: a file was added, renamed or removed); returns an unsubscribe function
+      onChange     : (fn) => ctx.service.get(ctx.settings.get('watchService'))?.(fn) ?? (() => {}),
     });
   },
 

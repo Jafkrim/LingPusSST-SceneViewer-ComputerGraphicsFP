@@ -9,6 +9,7 @@ import { WebGLRenderer } from 'three';
 let renderer = null;
 let tracker  = null;   // the style
 let post     = null;   // the postProcess effects
+let lastFrame = null;  // frame of the last update, to draw again right after a resize (setSize clears the canvas)
 
 // A renderer from the settings. contextKeys are the settings that WebGL fixes when the context is made (antialias ...): a change of one builds a new renderer.
 function rendererCreate(ctx) {
@@ -37,8 +38,14 @@ export default {
     const resize = () => {
       const width  = Math.max(1, mount.clientWidth);
       const height = Math.max(1, mount.clientHeight);
+      const ratio = Math.min(globalThis.devicePixelRatio ?? 1, ctx.settings.get('maxPixelRatio'));
+      if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);   // follows the browser zoom
       renderer.setSize(width, height, false);
       ctx.emit('rendering:resized', { width, height, aspect: width / height });
+      if (lastFrame) {   // draw before the browser paints: no blank canvas while dragging
+        for (const { value } of tracker?.entries() ?? []) value?.render?.(lastFrame);
+        for (const { value } of post?.entries() ?? []) value?.render?.(lastFrame);
+      }
     };
     const observer = new ResizeObserver(resize);
     observer.observe(mount);
@@ -79,12 +86,14 @@ export default {
   },
 
   update(frame) {
+    lastFrame = frame;
     for (const { value } of tracker?.entries() ?? []) value?.render?.(frame);
     post?.update(frame);
     for (const { value } of post?.entries() ?? []) value?.render?.(frame);
   },
 
   deactivate() {
+    lastFrame = null;
     tracker?.clear();
     post?.clear();
   },

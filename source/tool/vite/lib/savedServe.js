@@ -38,6 +38,36 @@ function emptyFoldersRemove(file, stop) {
   }
 }
 
+// reads every valid .json file under dir (depth and names as for a single file). A file that is not valid JSON is listed in invalid.
+function collectionSend(res, dir, { extension, segmentPattern, maxDepth, maxBytes }) {
+  const files   = {};
+  const invalid = [];
+  let total = 0;
+  const walk = (current, prefix, depth) => {
+    let entries = [];
+    try { entries = fs.readdirSync(current, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        if (depth < maxDepth - 1 && segmentPattern.test(entry.name)) walk(path.join(current, entry.name), `${prefix}${entry.name}/`, depth + 1);
+      } else if (entry.isFile() && entry.name.endsWith(extension)) {
+        const name = entry.name.slice(0, -extension.length);
+        if (!segmentPattern.test(name)) continue;
+        try {
+          const text = fs.readFileSync(path.join(current, entry.name), 'utf8');
+          total += text.length;
+          if (total > maxBytes) return;
+          files[`${prefix}${name}`] = JSON.parse(text);
+        } catch { invalid.push(`${prefix}${name}`); }   // not readable or not JSON: the page reads that one file alone and reports it
+      }
+    }
+  };
+  walk(dir, '', 0);
+  res.statusCode = 200;
+  res.setHeader('Content-Type',  'application/json');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(JSON.stringify({ files, invalid }));
+}
+
 const isEmptyObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0;
 
 export function savedServe(server, { mount, rootDir, folders, segmentPattern, extension, maxDepth, protect = [], emptyDelete = false, maxBytes }) {
@@ -45,6 +75,12 @@ export function savedServe(server, { mount, rootDir, folders, segmentPattern, ex
     if (!['GET', 'HEAD', 'PUT'].includes(req.method)) return next();
 
     if (!sameOrigin(req)) return jsonSend(res, 403, { error: 'cross-origin request refused' });
+
+    // GET /<folder> (no file): every saved file of the folder in one answer { files: { "<path without extension>": data }, invalid: [paths] }, so the page reads all its settings with one request
+    if (req.method === 'GET') {
+      const only = (req.url || '').split('?')[0].split('/').filter(Boolean).map((part) => { try { return decodeURIComponent(part); } catch { return null; } });
+      if (only.length === 1 && folders.includes(only[0])) return collectionSend(res, path.join(rootDir, only[0]), { extension, segmentPattern, maxDepth, maxBytes });
+    }
 
     const target = targetResolve(req.url, { rootDir, folders, segmentPattern, extension, maxDepth });
     if (!target)                       return jsonSend(res, 404, { error: 'not a saved file' });

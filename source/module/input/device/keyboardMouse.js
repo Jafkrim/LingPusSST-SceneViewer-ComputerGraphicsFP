@@ -1,4 +1,6 @@
-// Keyboard, mouse and pointer lock. Emits input:click and input:lockChanged on the bus.
+import { shortcutBlock } from '../lib/shortcutBlock.js';
+
+// Keyboard, mouse and pointer lock. Emits input:click and input:lockChanged on the bus. Also keeps the browser's shortcuts and menus out of the app (shortcutBlock, setting guard).
 export function activate(ctx, api) {
   const target = document.querySelector(ctx.settings.get('lockTarget'));
   if (!target) throw new Error(`lockTarget "${ctx.settings.get('lockTarget')}" is not in the page`);
@@ -17,6 +19,8 @@ export function activate(ctx, api) {
   listen(window,   'keydown',      (event) => { if (zooming() && (event.ctrlKey || event.metaKey) && ctx.settings.get('zoomKeys').includes(event.key)) event.preventDefault(); });
   listen(window,   'touchmove',    (event) => { if (zooming() && event.touches.length > 1) event.preventDefault(); }, { passive: false });
   for (const type of ['gesturestart', 'gesturechange']) listen(document, type, (event) => { if (zooming()) event.preventDefault(); });
+
+  shortcutBlock({ listen, get: ctx.settings.get, mode: () => ctx.mode.current });
 
   listen(window,   'keydown', (event) => { if (!event.repeat) api.press(event.code); });
   listen(window,   'keyup',   (event) => api.release(event.code));

@@ -10,7 +10,7 @@ export default {
   sceneParam : 'scene',
   panelSize  : 'wide',
   shelves    : [
-    { title: 'Built-in', writable: false, empty: 'This is empty' },
-    { title: 'Yours',    writable: true,  empty: 'This is empty. Scenes you save from the editor appear here.' },
+    { title: 'Engine Content', writable: false, empty: 'No scenes yet.' },
+    { title: 'User Content',   writable: true,  empty: 'No scenes yet.' },
   ],
 };

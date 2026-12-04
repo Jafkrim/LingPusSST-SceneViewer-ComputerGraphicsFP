@@ -30,6 +30,8 @@ export default {
     packRefs      : ['defaultScene', 'thumbnail'],
     virtualId     : 'virtual:content-manifest',
     reloadDelay   : 50,
+    reload        : false,   // true: reload the open page when a content file is added or removed. false: no reload (a scene saved by the editor must not reload the page it was saved from)
+    live          : true,    // with reload false: push the new content list to the open page without a reload, so scene lists update when a file is added, renamed or removed. false: the change shows at the next page load
 
     // suffix: match by filename ending | ext: allowed extensions, or '*' for any listed in .gitattributes
     folders: {
@@ -68,7 +70,7 @@ export default {
     savedDir      : 'saved',
     mountPath     : 'saved-sync',
     virtualId     : 'virtual:saved-sync',
-    folders       : ['config'],
+    folders       : ['config', 'session'],
     // a file is <folder>/<segment>[/<segment>...]<extension>: world.ground is config/world/ground.json
     segmentPattern: '^[A-Za-z0-9_-]+$',   // one folder or file name, without the extension
     extension     : '.json',
@@ -106,6 +108,13 @@ export default {
     emptyOutDir   : true,
     port          : 12169,
     strictPort    : true,
+  },
+
+  // Dev server over https (HTTP/2, no 6-connection limit for the many source files). Off by default: https needs a one-time certificate warning in the browser.
+  // To use it: npm i -D <packageName>, then set enabled to true here or in saved/config/vite.json (your own machine only), and open https://localhost:<port>.
+  serverHttps: {
+    enabled       : false,
+    packageName   : '@vitejs/plugin-basic-ssl',
   },
 
   sourceConfigScan: {

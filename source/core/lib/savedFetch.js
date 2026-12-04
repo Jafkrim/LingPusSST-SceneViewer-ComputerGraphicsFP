@@ -5,12 +5,37 @@ export function savedFetch({ endpoint, fetch: fetchImpl, idSeparator = '.' }) {
   const pathOf  = (name) => name.split(idSeparator).map(encodeURIComponent).join('/');
   const urlOf   = (folder, name) => `${endpoint}/${encodeURIComponent(folder)}/${pathOf(name)}.json`;
 
+  // every saved file of a folder, fetched once (collect), then answered from memory by read(): one request instead of one per module
+  const cache = new Map();   // folder -> Promise of { path -> data } or null
+  const collect = (folder) => {
+    if (!cache.has(folder)) {
+      cache.set(folder, (async () => {
+        try {
+          const res = await fetchImpl(`${endpoint}/${encodeURIComponent(folder)}`, { cache: 'no-store' });
+          return res.ok && res.status !== 204 ? await res.json() : null;
+        } catch {
+          return null;
+        }
+      })());
+    }
+    return cache.get(folder);
+  };
+
   return {
     enabled,
+    collect,
 
     // null when disabled, missing or unreachable. Throws on a file that exists but is not valid JSON.
     async read(folder, name) {
       if (!enabled) return null;
+
+      const all = await collect(folder);
+      if (all?.files && Array.isArray(all.invalid)) {
+        const key = name.split(idSeparator).join('/');
+        if (Object.hasOwn(all.files, key)) return all.files[key];
+        if (!all.invalid.includes(key)) return null;   // the collection lists every saved file: not in it = not written yet
+        // a file that is not valid JSON: read it alone below, to report it
+      }
 
       let res;
       try {
@@ -37,6 +62,11 @@ export function savedFetch({ endpoint, fetch: fetchImpl, idSeparator = '.' }) {
           body      : JSON.stringify(data),
           keepalive : true,
         });
+        if (res.ok) {
+          const all = await collect(folder);
+          const key = name.split(idSeparator).join('/');
+          if (all?.files) { all.files[key] = data; all.invalid = all.invalid.filter((item) => item !== key); }
+        }
         return res.ok;
       } catch {
         return false;

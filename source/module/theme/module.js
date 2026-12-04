@@ -28,8 +28,10 @@ export default {
 
     const fit = () => scaleApply(ctx);
     globalThis.addEventListener('resize', fit);
+    globalThis.visualViewport?.addEventListener('resize', fit);   // browser zoom (menu, ctrl +/-) also lands here
     ctx.scope.add(() => {
       globalThis.removeEventListener('resize', fit);
+      globalThis.visualViewport?.removeEventListener('resize', fit);
       document.documentElement.style.removeProperty(tokenName('uiScale'));
     });
     fit();
@@ -41,13 +43,18 @@ export default {
   },
 };
 
-// the scale of the interface: the window over the reference size, between minScale and 1 (1 when fitScale is off)
+// The scale of the interface. Two parts:
+//  - zoom: the browser zoom is the device pixel ratio over zoomBaseline (the ratio at 100% zoom). The layers are scaled by 1/zoom, so the interface keeps its
+//    size on screen from 25% to 500% zoom (the layers are laid out zoom times larger, see style.css).
+//  - fit: the window in screen pixels (CSS px * zoom) over the reference size, between minScale and 1 (1 when fitScale is off), for small windows and phones.
 function scaleApply(ctx) {
-  const get = ctx.settings.get;
-  const fit = get('fitScale')
-    ? Math.min(globalThis.innerWidth / get('referenceWidth'), globalThis.innerHeight / get('referenceHeight'))
-    : 1;
-  document.documentElement.style.setProperty(tokenName('uiScale'), String(numberClamp(fit, get('minScale'), 1)));
+  const get  = ctx.settings.get;
+  const zoom = numberClamp((globalThis.devicePixelRatio || 1) / get('zoomBaseline'), get('zoomMin'), get('zoomMax'));
+  const vv   = globalThis.visualViewport;
+  const width  = (vv?.width  ?? globalThis.innerWidth)  * zoom;
+  const height = (vv?.height ?? globalThis.innerHeight) * zoom;
+  const fit  = get('fitScale') ? numberClamp(Math.min(width / get('referenceWidth'), height / get('referenceHeight')), get('minScale'), 1) : 1;
+  document.documentElement.style.setProperty(tokenName('uiScale'), String(fit / zoom));
 }
 
 function clear() {

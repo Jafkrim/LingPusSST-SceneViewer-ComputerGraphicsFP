@@ -31,10 +31,15 @@ export default {
     errorEvent      : 'bus:error',
   },
 
+  // folder: where the session of a group is saved when the dev server is up (saved/session/<slug of group>/<namespace>.json); the folder must be in savedSync.folders.
+  // groupSeparator: a key "<group>/<rest>" is filed under its group (the last separator splits it). slug: how a group becomes a folder name (see core/lib/sessionSlug.js).
   sessionKeep: {
     prefix          : `${scope}.session`,
     version         : 1,
     throttle        : 500,
+    folder          : 'session',
+    groupSeparator  : '/',
+    slug            : { unsafe: '[^a-z0-9_-]+', max: 80, fallback: 'scene' },
   },
 
   settingsSave: {
@@ -96,8 +101,8 @@ export default {
       editing       : ['playing', 'menu'],
     },
     phases          : { paused: ['input', 'render', 'ui'] },
-    prefetch        : {},
-    prefetchDelay   : 1000,
+    prefetch        : { menu: ['playing', 'editing'], playing: ['paused', 'editing'], paused: ['playing', 'editing'], editing: ['playing', 'paused'] },
+    prefetchDelay   : 200,
   },
 
   // phases run in this order every frame. maxDelta/step are in seconds.

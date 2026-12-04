@@ -46,7 +46,9 @@ export default async function bootStart({ manifest, config = {}, saved = {}, pro
   const bus      = busCreate(resolve('busCreate'), { onError: (error, type) => coreLog.error(`handler of "${type}" threw: ${error.message}`) });
   const services = serviceRegister();
   for (const [name, api] of Object.entries(provide)) services.provide(name, api, boot.provideOwner);   // data the app layer hands in (virtual modules)
-  const session  = sessionKeep(resolve('sessionKeep'), env);
+  const keep     = resolve('sessionKeep');
+  const kept     = client.enabled ? (await client.collect(keep.folder))?.files ?? {} : {};   // the saved session, one request
+  const session  = sessionKeep(keep, env, { saved: client, files: kept, idSeparator, warn: (text) => coreLog.warn(text) });
   const save     = settingsSave(resolve('settingsSave'), { saved: client, folder, log: coreLog });
   const store    = settingsBind(resolve('settingsBind'), { saved: client, save, folder, bus, log: coreLog });
   const clock    = clockAdvance({ timeScale: loop.timeScale });

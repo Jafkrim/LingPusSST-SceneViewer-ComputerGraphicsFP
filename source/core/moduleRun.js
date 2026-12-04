@@ -77,6 +77,26 @@ export default function moduleRun({ hooks, failedEvent }, { entries, importer, c
 
   const alive = (wanted) => wanted.filter((e) => records.get(e.id).status !== 'failed');
 
+  // Activation order: the order of the phases, except that an interface module (phase "ui") whose required modules are already activated goes first, so the
+  // menu is on screen while the world, the scene and the renderer are still starting (they are slow on the first load). Frame order is not changed (see rebuild).
+  function activationOrder(wanted) {
+    const placed = new Set(records ? [...records.values()].filter((r) => r.status === 'active').map((r) => r.entry.id) : []);
+    const early  = [];
+    const rest   = [...wanted];
+    for (let moved = true; moved;) {
+      moved = false;
+      for (const e of rest) {
+        if (e.phase !== 'ui' || !(e.requires ?? []).every((id) => placed.has(id))) continue;
+        early.push(e);
+        placed.add(e.id);
+        rest.splice(rest.indexOf(e), 1);
+        moved = true;
+        break;
+      }
+    }
+    return [...early, ...rest];
+  }
+
   async function enter(mode) {
     let wanted = requiresPrune(alive(moduleSort(entries.filter((e) => modeMatch(e.appModes, mode, anyMode)), phases)));
 
@@ -130,7 +150,7 @@ export default function moduleRun({ hooks, failedEvent }, { entries, importer, c
       }
     }
 
-    for (const e of wanted) {
+    for (const e of activationOrder(wanted)) {
       const rec = records.get(e.id);
       if (rec.status !== 'inited') continue;
       try {
