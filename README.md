@@ -16,8 +16,6 @@ Three.js scene player and editor on a modular, plugin-style engine. Computer Gra
 1. [Quick Start](#quick-start)
    - [Install](#install)
    - [Run](#run)
-   - [Check](#check)
-   - [Optional HTTPS](#optional-https)
 2. [Project Overview](#project-overview)
    - [What It Is](#what-it-is)
    - [Design Rules](#design-rules)
@@ -58,12 +56,15 @@ Three.js scene player and editor on a modular, plugin-style engine. Computer Gra
 #### Install
 
 1. Install [Node.js](https://nodejs.org/) `>=22.12.0` and npm (`engines` in `package.json`).
-2. Clone and enter the project:
+2. Clone the repository:
    ```bash
-   git clone <repository-url>
+   git clone https://github.com/Jafkrim/LingPusSST-SceneViewer-ComputerGraphicsFP.git
+   ```
+3. Navigate to the project directory:
+   ```bash
    cd LingPusSST-SceneViewer-ComputerGraphicsFP
    ```
-3. Install dependencies:
+4. Install dependencies:
    ```bash
    npm install
    ```
@@ -215,7 +216,7 @@ Limits (all in `viteSettings.js`):
 | What | Where | Content |
 | :--- | :--- | :--- |
 | Changed settings | `saved/config/` | Only the difference from defaults |
-| Module memory between visits | `saved/session/` | e.g. camera pose per scene: `<scene>/camera.json` |
+| Module memory between visits | `saved/session/` | e.g. camera pose per scene: `<pack>/<scene>/camera.json` (the pack and scene names are lower-cased) |
 
 #### Browser Console Tools
 
@@ -261,24 +262,24 @@ content/
 │   └── lingPusITS/              # One content pack
 │       ├── pack.json            # Pack metadata: id, name, version, defaultScene, thumbnail
 │       ├── audio/               # .m4a .mp3 .ogg .wav
-│       ├── environments/        # .exr .hdr .ktx2
+│       ├── environments/        # .exr .hdr
 │       ├── models/              # Any extension listed in .gitattributes (glb, gltf, bin, ...)
 │       ├── prefabs/             # *.prefab.json
 │       ├── scenes/              # *.scene.json (lingpus-2026.scene.json)
-│       └── thumbnails/          # .jpg .jpeg .png .webp .ktx2 .tga (scene card picture: lingpus-2026.webp)
+│       └── thumbnails/          # .jpg .jpeg .png .webp (scene card picture: lingpus-2026.webp)
 └── userContent/                 # Made by users (scenes saved from the editor). Git-ignored.
 ```
 
 A file is accepted when its folder allows its suffix, or its extension is allowed for the folder AND listed in `.gitattributes`.
 
-`.gitattributes` extension list: `m4a mp3 ogg wav exr hdr jpg jpeg ktx2 png tga webp bin glb gltf`.
+`.gitattributes` extension list: `m4a mp3 ogg wav exr hdr jpg jpeg png webp bin glb gltf`.
 
 #### saved
 
 ```text
 saved/
 ├── config/        # Only settings a user changed: core.json, vite.json, <module>.json, <module>/<plugin>.json
-├── session/       # What modules keep between visits, one folder per group (camera pose: <scene>/camera.json)
+├── session/       # What modules keep between visits, one folder per pack and one per scene (camera pose: <pack>/<scene>/camera.json, e.g. lingpusits/lingpus-2026/camera.json)
 ├── autosaves/     # Reserved for editor autosaves
 ├── logs/          # Reserved for log files
 └── screenshots/   # Reserved for screenshots

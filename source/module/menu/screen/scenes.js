@@ -4,8 +4,8 @@ import { panelCreate }   from '../../../ui-kit/widget/panelCreate.js';
 import { shelfCreate }   from '../../../ui-kit/widget/shelfCreate.js';
 
 // The scene list ("world list"): one card per scene of the scanned content, in groups by source: the first shelf of the setting `shelves`
-// on top (built-in), the next below (the user's own). The cards of a group wrap onto more lines when the width is short; the body of the
-// panel scrolls when the groups are taller than the page, and Back stays in view. Choosing a card opens that scene in play.
+// on top (built-in), the next below (the user's own). Each group is one row that scrolls left-right when its cards are wider than the panel;
+// the body of the panel scrolls up-down when the groups are taller than the page, and Back stays in view. Choosing a card opens that scene in play.
 // A scene is opened by a full page reload with its id (the v1 way, see the World host contract), so the state is clean.
 export const appModes = ['menu'];
 

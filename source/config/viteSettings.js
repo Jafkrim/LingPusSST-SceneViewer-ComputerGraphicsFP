@@ -36,11 +36,11 @@ export default {
     // suffix: match by filename ending | ext: allowed extensions, or '*' for any listed in .gitattributes
     folders: {
       audio         : { ext: ['m4a', 'mp3', 'ogg', 'wav'] },
-      environments  : { ext: ['exr', 'hdr', 'ktx2'] },
+      environments  : { ext: ['exr', 'hdr'] },
       models        : { ext: '*' },
       prefabs       : { suffix: ['.prefab.json'] },
       scenes        : { suffix: ['.scene.json'] },
-      thumbnails    : { ext: ['jpg', 'jpeg', 'ktx2', 'png', 'webp', 'tga'] },
+      thumbnails    : { ext: ['jpg', 'jpeg', 'png', 'webp'] },
     },
 
     fallbackMime  : 'application/octet-stream',
@@ -53,12 +53,10 @@ export default {
       jpeg : 'image/jpeg',
       jpg  : 'image/jpeg',
       json : 'application/json',
-      ktx2 : 'image/ktx2',
       m4a  : 'audio/mp4',
       mp3  : 'audio/mpeg',
       ogg  : 'audio/ogg',
       png  : 'image/png',
-      tga  : 'image/x-tga',
       wav  : 'audio/wav',
       webp : 'image/webp',
     },
@@ -74,7 +72,7 @@ export default {
     // a file is <folder>/<segment>[/<segment>...]<extension>: world.ground is config/world/ground.json
     segmentPattern: '^[A-Za-z0-9_-]+$',   // one folder or file name, without the extension
     extension     : '.json',
-    maxDepth      : 3,                    // segments after the folder (host/file = 2)
+    maxDepth      : 4,                    // segments after the folder (<pack>/<scene>/<module>/<file> = 4)
     protect       : ['vite.json'],        // paths relative to the folder
     emptyDelete   : true,                 // a PUT of {} (nothing differs from the defaults) removes the file and its empty folders
     maxBytes      : 262144,

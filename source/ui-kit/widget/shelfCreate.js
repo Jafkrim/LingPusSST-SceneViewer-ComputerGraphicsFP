@@ -1,6 +1,6 @@
 import '../style/widget.css';
 
-// Layout widget (not a field): titled groups of cards, the first group on top. A group's cards wrap onto more lines when the width is short; the panel body scrolls.
+// Layout widget (not a field): titled groups of cards, the first group on top. A group is one row of cards that scrolls sideways when the width is short (the mouse wheel scrolls it too while it can move that way); the panel body scrolls up and down.
 // { groups: [{ title, children, empty }] }: `empty` is the text shown when a group has no children, centred in a box the size of a card.
 
 export function shelfCreate({ groups = [] }) {
@@ -17,6 +17,16 @@ export function shelfCreate({ groups = [] }) {
 
     const track = document.createElement('div');
     track.className = 'lp-shelf__track';
+    // a wheel turn over a row that can move sideways moves the row; at either end (or in a row that fits) the panel body gets the wheel
+    track.addEventListener('wheel', (event) => {
+      if (event.ctrlKey || event.deltaX !== 0 || event.deltaY === 0) return;
+      const room = track.scrollWidth - track.clientWidth;
+      if (room <= 0) return;
+      const next = Math.min(room, Math.max(0, track.scrollLeft + event.deltaY));
+      if (next === track.scrollLeft) return;
+      track.scrollLeft = next;
+      event.preventDefault();
+    }, { passive: false });
     if (children.length) {
       track.append(...children);
     } else {

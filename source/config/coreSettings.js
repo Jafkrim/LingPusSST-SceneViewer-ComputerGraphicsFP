@@ -31,15 +31,15 @@ export default {
     errorEvent      : 'bus:error',
   },
 
-  // folder: where the session of a group is saved when the dev server is up (saved/session/<slug of group>/<namespace>.json); the folder must be in savedSync.folders.
-  // groupSeparator: a key "<group>/<rest>" is filed under its group (the last separator splits it). slug: how a group becomes a folder name (see core/lib/sessionSlug.js).
+  // folder: where the session of a group is saved when the dev server is up (saved/session/<pack>/<scene>/<namespace>.json); the folder must be in savedSync.folders.
+  // groupSeparator: a key "<group>/<rest>" is filed under its group (the last separator splits it). slug: how a group becomes folders (see core/lib/sessionSlug.js): the scene id <pack>:<scene> is split at partSeparator into saved/session/<pack>/<scene>/.
   sessionKeep: {
     prefix          : `${scope}.session`,
     version         : 1,
     throttle        : 500,
     folder          : 'session',
     groupSeparator  : '/',
-    slug            : { unsafe: '[^a-z0-9_-]+', max: 80, fallback: 'scene' },
+    slug            : { unsafe: '[^a-z0-9_-]+', max: 80, fallback: 'scene', partSeparator: ':' },
   },
 
   settingsSave: {

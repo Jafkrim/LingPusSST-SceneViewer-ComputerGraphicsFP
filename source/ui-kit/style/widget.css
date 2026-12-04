@@ -1,9 +1,12 @@
 /* Widgets use only the tokens of token.css (the card width is the token --lp-card-width). */
-/* scrollbars: one themed look for the one scroller of the kit (the panel body). It is drawn only while the content overflows. */
-.lp-panel__body { scrollbar-color: var(--lp-color-border) transparent; }
-.lp-panel__body::-webkit-scrollbar { width: var(--lp-scrollbar-size); height: var(--lp-scrollbar-size); }
-.lp-panel__body::-webkit-scrollbar-thumb { background: var(--lp-color-border); border-radius: var(--lp-radius); }
-.lp-panel__body::-webkit-scrollbar-track { background: transparent; }
+/* scrollbars: one themed look for the scrollers of the kit (the panel body, and the rows of a shelf). It is drawn only while the content overflows. */
+/* Chrome ignores the ::-webkit-scrollbar rules below once scrollbar-color is set (it then draws the native bar with arrows), so scrollbar-color is only for browsers without them (Firefox). */
+@supports not selector(::-webkit-scrollbar) {
+  .lp-panel__body, .lp-shelf__track { scrollbar-color: var(--lp-color-border) transparent; scrollbar-width: thin; }
+}
+.lp-panel__body::-webkit-scrollbar, .lp-shelf__track::-webkit-scrollbar { width: var(--lp-scrollbar-size); height: var(--lp-scrollbar-size); }
+.lp-panel__body::-webkit-scrollbar-thumb, .lp-shelf__track::-webkit-scrollbar-thumb { background: var(--lp-color-border); border-radius: var(--lp-radius); }
+.lp-panel__body::-webkit-scrollbar-track, .lp-shelf__track::-webkit-scrollbar-track { background: transparent; }
 
 /* panel: sized by the layer it is in (percent, never vw or vh: the layer is scaled by --lp-ui-scale, see app/style.css). A fixed title, a body that scrolls, a fixed footer (the actions). The width comes from the size variant, never from the content,
    so opening a section or a scrollbar appearing does not resize it. */
@@ -94,11 +97,12 @@
 .lp-item__name    { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lp-item__detail  { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lp-color-text-muted); font-size: 0.85em; }
 
-/* shelf: titled groups of cards. A group is a row of cards that wraps onto the next line, so nothing scrolls sideways and the page never needs a second scrollbar: the panel body is the only scroller. */
+/* shelf: titled groups of cards. A group is ONE row of cards that scrolls sideways when the cards are wider than the panel, so the cards keep the same size at any window width.
+   The panel body still scrolls up and down when the groups are taller than the page. The horizontal bar's space is always reserved (overflow-x: scroll) so every row has the same height and Back stays where it is; the bar has no arrows and no track, and its thumb exists only while the row overflows, so nothing shows until it can scroll. */
 .lp-shelf { display: flex; flex-direction: column; gap: calc(var(--lp-space-unit) * 2); min-width: 0; }
 .lp-shelf__group { display: flex; flex-direction: column; gap: var(--lp-space-unit); min-width: 0; }
 .lp-shelf__title { margin: 0; color: var(--lp-color-text-muted); font-size: 1em; font-weight: normal; }
-.lp-shelf__track { display: flex; flex-wrap: wrap; gap: var(--lp-space-unit); }
+.lp-shelf__track { display: flex; flex-wrap: nowrap; gap: var(--lp-space-unit); min-width: 0; overflow-x: scroll; overflow-y: hidden; overscroll-behavior-x: contain; }
 .lp-shelf__empty   { position: relative; flex: none; box-sizing: border-box; width: var(--lp-card-width); max-width: 100%; color: var(--lp-color-text-muted); border: 1px dashed var(--lp-color-border); border-radius: var(--lp-radius); }
 .lp-shelf__shape   { display: flex; flex-direction: column; visibility: hidden; }
 .lp-shelf__message { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: var(--lp-space-unit); text-align: center; }

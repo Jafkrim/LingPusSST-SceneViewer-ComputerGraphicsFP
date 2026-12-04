@@ -4,7 +4,8 @@ import { storageWrap }  from './lib/storageWrap.js';
 
 // The session: what a module keeps between page loads, in its own namespace (ctx.session: get / set / remove / clear).
 // A key "<group>/<rest>" (the last groupSeparator splits it; the camera uses "<scene id>/<mode>") is filed under its group:
-//   dev server up:  saved/<folder>/<slug of group>/<namespace>.json  = { v, group, data: { <rest>: value } }   (a namespace "camera.walk" becomes camera/walk.json)
+//   dev server up:  saved/<folder>/<slug of group>/<namespace>.json  = { v, group, data: { <rest>: value } }   (a namespace "camera.walk" becomes camera/walk.json;
+//                   the slug of the group "lingPusITS:lingpus-2026" is the two folders lingpusits/lingpus-2026)
 //   no endpoint:    the browser's localStorage, one entry per group and namespace
 // A key without a group stays in localStorage (the launch request of a reload, which belongs to one tab and one visit).
 // extra: { saved, files, idSeparator, warn }
@@ -19,7 +20,7 @@ export default function sessionKeep({ prefix, version, throttle, folder, groupSe
   const pathOf   = (namespace) => namespace.split(idSeparator).join('/');
   const slugOf   = (group) => sessionSlug(group, slug);
   const fileKey  = (space) => `${slugOf(space.group)}/${pathOf(space.namespace)}`;
-  const fileName = (space) => `${slugOf(space.group)}${idSeparator}${space.namespace}`;
+  const fileName = (space) => `${slugOf(space.group).split('/').join(idSeparator)}${idSeparator}${space.namespace}`;   // savedFetch turns every idSeparator into a folder level
   const localKey = (space) => (space.group === null ? `${prefix}.${space.namespace}` : `${prefix}.${space.namespace}${groupSeparator}${space.group}`);
   const viaFile  = (space) => remote && space.group !== null;
 

@@ -11,9 +11,7 @@
 *.hdr   binary
 *.jpg   binary
 *.jpeg  binary
-*.ktx2  binary
 *.png   binary
-*.tga   binary
 *.webp  binary
 
 # Models
