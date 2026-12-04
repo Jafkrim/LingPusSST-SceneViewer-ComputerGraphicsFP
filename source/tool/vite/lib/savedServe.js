@@ -1,49 +1,52 @@
 import { fileWrite }       from './fileWrite.js';
+import { jsonSend }        from './jsonSend.js';
 import { pathContain }     from './pathContain.js';
 import { requestBodyRead } from './requestBodyRead.js';
+import { sameOrigin }      from './sameOrigin.js';
 import fs                  from 'node:fs';
 import path                from 'node:path';
 
-function jsonSend(res, status, body) {
-  res.statusCode = status;
-  res.setHeader('Content-Type',  'application/json');
-  res.setHeader('Cache-Control', 'no-store');
-  res.end(JSON.stringify(body));
-}
-
-// /<folder>/<name> only; folder from the allow-list, name from the pattern, result inside rootDir
-function targetResolve(url, { rootDir, folders, namePattern }) {
+// /<folder>/<segment>[/<segment>...]<extension>: folder from the allow-list, every segment from the pattern, result inside rootDir
+function targetResolve(url, { rootDir, folders, segmentPattern, extension, maxDepth }) {
   let segments;
   try {
     segments = (url || '').split('?')[0].split('/').filter(Boolean).map(decodeURIComponent);
   } catch {
     return null;
   }
-  if (segments.length !== 2) return null;
+  if (segments.length < 2 || segments.length > 1 + maxDepth) return null;
 
-  const [folder, name] = segments;
-  if (!folders.includes(folder) || !namePattern.test(name)) return null;
+  const [folder, ...rest] = segments;
+  const last = rest.length - 1;
+  if (!folders.includes(folder) || !rest[last].endsWith(extension)) return null;
 
-  const file = path.join(rootDir, folder, name);
-  return pathContain(rootDir, file) ? { folder, name, file } : null;
+  const parts = rest.map((part, index) => (index === last ? part.slice(0, -extension.length) : part));
+  if (!parts.every((part) => segmentPattern.test(part))) return null;
+
+  const file = path.join(rootDir, folder, ...rest);
+  return pathContain(rootDir, file) ? { folder, name: rest.join('/'), file } : null;
 }
 
-function sameOrigin(req) {
-  if (!req.headers.origin) return true;
-  try {
-    return new URL(req.headers.origin).host === req.headers.host;
-  } catch {
-    return false;
+// removes empty folders from the file's folder up to (not including) the folder of the allow-list
+function emptyFoldersRemove(file, stop) {
+  for (let dir = path.dirname(file); dir !== stop && pathContain(stop, dir); dir = path.dirname(dir)) {
+    try {
+      fs.rmdirSync(dir);   // throws when not empty
+    } catch {
+      return;
+    }
   }
 }
 
-export function savedServe(server, { mount, rootDir, folders, namePattern, protect = [], maxBytes }) {
+const isEmptyObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0;
+
+export function savedServe(server, { mount, rootDir, folders, segmentPattern, extension, maxDepth, protect = [], emptyDelete = false, maxBytes }) {
   server.middlewares.use(mount, async (req, res, next) => {
     if (!['GET', 'HEAD', 'PUT'].includes(req.method)) return next();
 
     if (!sameOrigin(req)) return jsonSend(res, 403, { error: 'cross-origin request refused' });
 
-    const target = targetResolve(req.url, { rootDir, folders, namePattern });
+    const target = targetResolve(req.url, { rootDir, folders, segmentPattern, extension, maxDepth });
     if (!target)                       return jsonSend(res, 404, { error: 'not a saved file' });
     if (protect.includes(target.name)) return jsonSend(res, 403, { error: `${target.name} is not available here` });
 
@@ -53,11 +56,20 @@ export function savedServe(server, { mount, rootDir, folders, namePattern, prote
       }
 
       let text;
+      let body;
       try {
         text = (await requestBodyRead(req, maxBytes)).toString('utf8');
-        JSON.parse(text);
+        body = JSON.parse(text);
       } catch (err) {
         return jsonSend(res, err.code === 'TOO_LARGE' ? 413 : 400, { error: err.code === 'TOO_LARGE' ? 'body too large' : 'body is not valid JSON' });
+      }
+
+      // nothing differs from the defaults: no file is better than a file with {}
+      if (emptyDelete && isEmptyObject(body)) {
+        fs.rmSync(target.file, { force: true });
+        emptyFoldersRemove(target.file, path.join(rootDir, target.folder));
+        res.statusCode = 204;
+        return res.end();
       }
 
       fileWrite(target.file, text);

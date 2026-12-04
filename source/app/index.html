@@ -8,6 +8,12 @@
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
+    <!-- layers, bottom to top: modules mount into these (the selectors are settings: rendering.mount, hud.mount, editor.mount, menu.mount, popup.mount, input.keyboardMouse lockTarget) -->
+    <div id="viewport"></div>
+    <div id="hud"></div>
+    <div id="editor"></div>
+    <div id="screen"></div>
+    <div id="popup"></div>
     <script type="module" src="./main.js"></script>
   </body>
 </html>

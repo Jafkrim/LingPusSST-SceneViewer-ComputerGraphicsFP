@@ -1,11 +1,12 @@
-// cached dynamic import of module code. entry.load is null for data-only modules.
+// cached dynamic import of module and plugin code. Resolves to the module namespace as it is (the caller picks `default`).
+// entry.load is null for data-only modules.
 export function moduleImport({ onProgress } = {}) {
   const cache = new Map();
 
   function load(entry) {
     if (!cache.has(entry.id)) {
       const pending = entry.load
-        ? entry.load().then((m) => m?.default ?? m)
+        ? entry.load()
         : Promise.resolve({});
 
       cache.set(entry.id, pending.catch((error) => {

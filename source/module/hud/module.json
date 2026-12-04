@@ -1,0 +1,5 @@
+{
+  "appModes": ["playing"],
+  "phase": "ui",
+  "requires": ["theme"]
+}

@@ -9,7 +9,8 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "dev": "vite"
+    "dev": "vite",
+    "check": "node source/tool/check/check.js"
   },
   "dependencies": {
     "three": "^0.187.0",

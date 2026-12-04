@@ -1,0 +1,5 @@
+{
+  "phase": "ui",
+  "index": 100,
+  "requires": ["theme"]
+}

@@ -1,0 +1,14 @@
+/* Default values of the token contract (tokenContract.js). The theme module overrides them at runtime. */
+:root {
+  --lp-color-background : #14161a;
+  --lp-color-surface    : #1f232a;
+  --lp-color-text       : #e6e8eb;
+  --lp-color-text-muted : #9aa3ad;
+  --lp-color-accent     : #4772b3;
+  --lp-color-accent-text: #ffffff;
+  --lp-color-border     : #333a44;
+  --lp-font-family      : system-ui, sans-serif;
+  --lp-font-size        : 15px;
+  --lp-space-unit       : 8px;
+  --lp-radius           : 6px;
+}

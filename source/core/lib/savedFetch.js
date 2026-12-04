@@ -1,7 +1,9 @@
 // GET / PUT to the dev endpoint that serves saved/<folder>/<name>.json. No endpoint (build, preview) = disabled.
-export function savedFetch({ endpoint, fetch: fetchImpl }) {
+// An id with idSeparator becomes a path: "world.ground" is saved/<folder>/world/ground.json, "camera" is saved/<folder>/camera.json.
+export function savedFetch({ endpoint, fetch: fetchImpl, idSeparator = '.' }) {
   const enabled = Boolean(endpoint && fetchImpl);
-  const urlOf   = (folder, name) => `${endpoint}/${encodeURIComponent(folder)}/${encodeURIComponent(name)}.json`;
+  const pathOf  = (name) => name.split(idSeparator).map(encodeURIComponent).join('/');
+  const urlOf   = (folder, name) => `${endpoint}/${encodeURIComponent(folder)}/${pathOf(name)}.json`;
 
   return {
     enabled,

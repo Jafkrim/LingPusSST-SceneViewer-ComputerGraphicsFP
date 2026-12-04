@@ -4,7 +4,8 @@ import { moduleSort }  from './lib/moduleSort.js';
 
 const message = (error) => (error instanceof Error ? error.message : String(error));
 
-export default function moduleRun({ hooks, failedEvent }, { entries, importer, contextFor, bus, log, anyMode, phases }) {
+// plugins: the pluginRun of the same kernel. Hosts and their plugins are loaded together, and a host's plugins stop before it does.
+export default function moduleRun({ hooks, failedEvent }, { entries, importer, contextFor, plugins, bus, log, anyMode, phases }) {
   const hookNames = new Set(Object.values(hooks));
   const records   = new Map(entries.map((entry) => [entry.id, { entry, status: 'idle', instance: null, handle: null, item: null, error: null, initDone: false }]));
   let list = [];
@@ -18,6 +19,7 @@ export default function moduleRun({ hooks, failedEvent }, { entries, importer, c
 
   function deactivate(rec) {
     if (rec.item) rec.item.live = false;
+    plugins.release(rec.entry.id);
     try {
       rec.instance[hooks.deactivate]?.(rec.handle.ctx);
     } catch (error) {
@@ -78,22 +80,33 @@ export default function moduleRun({ hooks, failedEvent }, { entries, importer, c
   async function enter(mode) {
     let wanted = requiresPrune(alive(moduleSort(entries.filter((e) => modeMatch(e.appModes, mode, anyMode)), phases)));
 
-    const loaded = await importer.loadAll(wanted.filter((e) => !records.get(e.id).instance));
+    const hostIds = (list) => new Set(list.map((e) => e.id));
+    const loaded  = await importer.loadAll([
+      ...wanted.filter((e) => !records.get(e.id).instance),
+      ...plugins.entriesFor(mode, hostIds(wanted)),
+    ]);
+
     for (const { entry, module, error } of loaded) {
+      if (plugins.owns(entry)) continue;
+
       const rec = records.get(entry.id);
       if (error) { fail(rec, 'load', error); continue; }
 
-      const problem = hookCheck(module);
+      const instance = module?.default ?? module;
+      const problem  = hookCheck(instance);
       if (problem.fail) { fail(rec, 'load', new Error(problem.fail)); continue; }
       if (problem.warn) log.warn(`module "${entry.id}": ${problem.warn}`);
-      rec.instance = module;
+      rec.instance = instance;
     }
     wanted = requiresPrune(alive(wanted));
 
-    const keep = new Set(wanted.map((e) => e.id));
+    const keep = hostIds(wanted);
+    plugins.sync(mode, keep);
     for (const rec of activeRecords().reverse()) {
       if (!keep.has(rec.entry.id)) deactivate(rec);
     }
+
+    await plugins.open(mode, keep, loaded.filter(({ entry }) => plugins.owns(entry)));
 
     const fresh = wanted.filter((e) => records.get(e.id).status === 'idle');
     await Promise.all(fresh.map(async (e) => {
@@ -136,8 +149,9 @@ export default function moduleRun({ hooks, failedEvent }, { entries, importer, c
   }
 
   function preload(mode) {
-    for (const e of entries) {
-      if (!modeMatch(e.appModes, mode, anyMode)) continue;
+    const hosts = entries.filter((e) => modeMatch(e.appModes, mode, anyMode));
+
+    for (const e of [...hosts, ...plugins.entriesFor(mode, new Set(hosts.map((h) => h.id)))]) {
       importer.load(e).catch((error) => log.debug(`prefetch of "${e.id}" failed: ${message(error)}`));
     }
   }
@@ -156,6 +170,7 @@ export default function moduleRun({ hooks, failedEvent }, { entries, importer, c
       }
       rec.handle?.dispose();
     }
+    plugins.dispose();
     rebuild();
   }
 

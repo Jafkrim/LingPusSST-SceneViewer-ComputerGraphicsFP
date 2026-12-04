@@ -1,5 +1,6 @@
-// The ctx one module receives. on / scope / guard / onChange end with the activation; services end with the module.
-export function contextCreate(entry, { bus, services, session, settings, scopes, parts, mode, clock, lifetime, isFailed, log }) {
+// The ctx one module or plugin receives. on / scope / guard / onChange end with the activation; services end with the module.
+// plugins: (kind) => handles, given to hosts only; a plugin has no plugins of its own.
+export function contextCreate(entry, { bus, services, session, settings, scopes, parts, mode, clock, lifetime, isFailed, plugins = null, log }) {
   const { id } = entry;
   let activation = null;
   const target = () => activation ?? lifetime;
@@ -48,6 +49,8 @@ export function contextCreate(entry, { bus, services, session, settings, scopes,
     },
 
     part: (name) => parts.get(name, mode.current(), (from) => !isFailed(from)),
+
+    ...(plugins && { plugins }),
   });
 
   return {

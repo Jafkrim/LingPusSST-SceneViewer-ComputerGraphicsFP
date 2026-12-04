@@ -1,10 +1,12 @@
 import path from 'node:path';
 
-export function fileWatch(server, { paths, shouldReload, onInvalidate, virtualIds = [], delay = 50 }) {
+// onEvent (optional) sees every event first, for example to mark a cache stale without reloading the page
+export function fileWatch(server, { paths, shouldReload, onInvalidate, onEvent, virtualIds = [], delay = 50 }) {
   server.watcher.add(paths);
 
   let timer;
   const trigger = (file, event) => {
+    onEvent?.(path.resolve(file), event);
     if (!shouldReload(path.resolve(file), event)) return;
 
     clearTimeout(timer);

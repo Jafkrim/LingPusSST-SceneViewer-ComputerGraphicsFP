@@ -1,0 +1,20 @@
+@import '../ui-kit/style/token.css';
+
+html, body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--lp-color-background);
+  color: var(--lp-color-text);
+  font: var(--lp-font-size) var(--lp-font-family);
+}
+
+#viewport, #hud, #editor, #screen, #popup { position: fixed; inset: 0; }
+#viewport canvas   { display: block; width: 100%; height: 100%; }
+#screen, #popup    { display: grid; place-items: center; }
+#screen:empty, #popup:empty { display: none; }
+
+/* the hud never takes the mouse; the editor and popup layers only where an element is */
+#hud, #editor, #popup { pointer-events: none; }
+#editor > *, #popup > * { pointer-events: auto; }
+#editor { display: flex; flex-direction: column; align-items: flex-start; gap: var(--lp-space-unit); padding: var(--lp-space-unit); }

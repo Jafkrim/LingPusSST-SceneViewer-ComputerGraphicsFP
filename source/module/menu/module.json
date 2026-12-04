@@ -1,0 +1,5 @@
+{
+  "appModes": ["menu", "paused"],
+  "phase": "ui",
+  "requires": ["theme"]
+}

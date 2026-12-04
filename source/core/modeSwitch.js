@@ -6,6 +6,7 @@ export default function modeSwitch({ start, transitions, phases, changedEvent, p
   let current = null;
   let params  = {};
   let busy    = false;
+  let pending = null;   // the mode the running change goes to, so a second request for it is not a conflict
 
   const refuse = (reason) => {
     log.warn(`mode change refused: ${reason}`);
@@ -32,8 +33,17 @@ export default function modeSwitch({ start, transitions, phases, changedEvent, p
   }
 
   async function run(mode, nextParams, { check, reload: wantReload = false }) {
+    // two inputs can ask for the same change in one moment (a key and a pointer lock loss): the second one is already being served
+    if (busy && mode === pending) {
+      log.debug(`mode change to "${mode}" is already running`);
+      return { ok: true, pending: true };
+    }
     if (busy) return refuse('a mode change is already running');
     if (!known.has(mode)) return refuse(`unknown mode "${mode}"`);
+    if (check && mode === current) {
+      log.debug(`already in "${mode}"`);
+      return { ok: true, unchanged: true };
+    }
 
     const from = current;
     if (check) {
@@ -41,7 +51,8 @@ export default function modeSwitch({ start, transitions, phases, changedEvent, p
       if (!verdict.ok) return refuse(verdict.reason);
     }
 
-    busy = true;
+    busy    = true;
+    pending = mode;
     try {
       if (check) {
         const answer = await guardAsk(guards, { from, to: mode, params: nextParams, reload: wantReload });
@@ -57,7 +68,8 @@ export default function modeSwitch({ start, transitions, phases, changedEvent, p
       prefetchPlan(mode);
       return { ok: true };
     } finally {
-      busy = false;
+      busy    = false;
+      pending = null;
     }
   }
 

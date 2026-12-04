@@ -81,7 +81,15 @@ function scanContent({ contentRoot, urlPrefix, levels, hiddenPrefix, folders, pa
     packCheck(pack, { contentRoot, files, packRefs, hasPackFile: packFileSeen.has(key), packFile, tag, warn });
   }
 
-  return { manifest: { packs: [...packs.values()] }, files };
+  // a scene id is <pack id>:<scene name>, so a pack id may exist in one source only
+  const owners = new Map();
+  for (const pack of packs.values()) {
+    const first = owners.get(pack.id);
+    if (first) throw new Error(`${tag} pack id "${pack.id}" exists in ${first.source}/ and in ${pack.source}/; pack ids must be unique across sources`);
+    owners.set(pack.id, pack);
+  }
+
+  return { manifest: { packs: [...packs.values()], folders }, files };
 }
 
 export default function contentScan(options = {}) {

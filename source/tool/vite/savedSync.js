@@ -4,7 +4,7 @@ import path                    from 'node:path';
 import settingsResolve         from './settingsResolve.js';
 
 export default function savedSync(options = {}) {
-  const { pluginName, root, savedDir, mountPath, virtualId, folders, namePattern, protect, maxBytes } = settingsResolve('savedSync', options);
+  const { pluginName, root, savedDir, mountPath, virtualId, folders, segmentPattern, extension, maxDepth, protect, emptyDelete, maxBytes } = settingsResolve('savedSync', options);
 
   const savedRoot = path.resolve(root, savedDir);
 
@@ -32,8 +32,11 @@ export default function savedSync(options = {}) {
         mount       : `/${mountPath}`,
         rootDir     : savedRoot,
         folders,
-        namePattern : new RegExp(namePattern),
+        segmentPattern : new RegExp(segmentPattern),
+        extension,
+        maxDepth,
         protect,
+        emptyDelete,
         maxBytes,
       });
     },

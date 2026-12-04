@@ -1,0 +1,5 @@
+{
+  "appModes": ["playing", "paused", "editing"],
+  "phase": "simulate",
+  "requires": ["content"]
+}

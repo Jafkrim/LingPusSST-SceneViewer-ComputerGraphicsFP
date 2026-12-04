@@ -1,0 +1,6 @@
+{
+  "appModes": ["playing", "paused", "editing"],
+  "phase": "simulate",
+  "index": 10,
+  "requires": ["input", "world"]
+}

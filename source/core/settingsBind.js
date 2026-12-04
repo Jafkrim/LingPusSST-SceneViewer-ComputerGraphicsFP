@@ -4,8 +4,8 @@ import { settingsMerge } from './lib/settingsMerge.js';
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 export default function settingsBind({ changeEvent }, { saved, save, folder, bus, log }) {
-  // defaults < saved/<folder>/<id>.json < runtime. Defaults come from source/config/module/<id>Settings.js.
-  async function open(id, defaults) {
+  // defaults < saved/<folder>/<id>.json < runtime. Defaults come from source/config/module/<host>[/<kind>/<file>]Settings.js.
+  async function create(id, defaults) {
     const keys   = Object.keys(defaults);
     const stored = keys.length ? ((await saved.read(folder, id)) ?? {}) : {};
 
@@ -47,6 +47,14 @@ export default function settingsBind({ changeEvent }, { saved, save, folder, bus
         return off;
       },
     };
+  }
+
+  // one handle per id: the module and the settings screen change the same values
+  const handles = new Map();
+
+  function open(id, defaults) {
+    if (!handles.has(id)) handles.set(id, create(id, defaults).catch((error) => { handles.delete(id); throw error; }));
+    return handles.get(id);
   }
 
   return { open };

@@ -1,0 +1,5 @@
+{
+  "appModes": ["editing"],
+  "phase": "ui",
+  "requires": ["input", "content", "theme", "world", "camera", "rendering"]
+}
