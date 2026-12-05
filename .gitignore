@@ -25,6 +25,5 @@ Thumbs.db
 saved/**
 !saved/**/
 !saved/**/.gitkeep
-content/userContent/**
-!content/userContent/**/
-!content/userContent/**/.gitkeep
+content/userContent/*
+!content/userContent/.gitkeep
