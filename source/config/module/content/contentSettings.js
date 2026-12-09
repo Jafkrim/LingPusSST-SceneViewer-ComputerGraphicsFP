@@ -1,10 +1,11 @@
-// manifestService: the service the app layer provides with the scanned content (see app/main.js).
-// watchService: the service the app layer provides to subscribe to content changes (see app/main.js).
+// manifestService / watchService / writeService: services provided by app/main.js from virtual modules.
 // idSeparator: joins pack id and scene name in a scene id (<pack>:<scene>). Neither may contain it.
-// sceneFolder: the folder of a pack that holds scenes; the file ending comes from contentScan.folders for that folder.
+// sceneFolder: folder of a pack that holds scenes. rootLabel: root node title shown in Content Browser.
 export default {
   manifestService : 'content-manifest',
   watchService    : 'content-watch',
+  writeService    : 'content-write',
   idSeparator     : ':',
   sceneFolder     : 'scenes',
+  rootLabel       : 'content',
 };

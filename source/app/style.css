@@ -10,7 +10,13 @@ html, body {
   font: var(--lp-font-size) var(--lp-font-family);
 }
 
-#viewport { position: fixed; inset: 0; }
+#viewport {
+  position: fixed;
+  top: var(--lp-dock-top, 0px);
+  right: var(--lp-dock-right, 0px);
+  bottom: var(--lp-dock-bottom, 0px);
+  left: 0;
+}
 /* the interface layers are laid out as if the window were 1/--lp-ui-scale larger and then scaled (the theme module writes the scale: it cancels the browser zoom, and shrinks for a small window, so the interface looks the same from 25% to 500% zoom) */
 #hud, #editor, #screen, #popup {
   position: fixed;
@@ -29,6 +35,8 @@ html, body {
 #hud, #editor, #popup { pointer-events: none; }
 #editor > *, #popup > * { pointer-events: auto; }
 #editor { display: flex; flex-direction: column; align-items: flex-start; gap: var(--lp-space-unit); padding: var(--lp-space-unit); }
+#editor.lp-dock-host { display: block; padding: 0; gap: 0; }
+#editor.lp-dock-host > .lp-dock-root { pointer-events: none; }
 
 /* no leftover focus ring on a clicked control (a menu that is closed and opened again keeps the focus, and Escape makes the browser show the ring) */
 :where(button, input, select, textarea, summary, [tabindex]):focus,

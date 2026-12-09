@@ -1,7 +1,9 @@
 export default {
-  color: '#87aacc',
+  visible : true,
+  color   : '#87aacc',
 };
 
 export const ui = {
-  color: { type: 'color', label: 'Colour' },
+  visible : { type: 'checkbox', label: 'Visible' },
+  color   : { type: 'color', label: 'Colour' },
 };

@@ -1,4 +1,5 @@
 export default {
+  visible : true,
   sun: {
     color         : '#fff4e0',
     intensity     : 2.2,
@@ -12,4 +13,8 @@ export default {
     groundColor : '#5a5648',
     intensity   : 0.8,
   },
+};
+
+export const ui = {
+  visible : { type: 'checkbox', label: 'Visible' },
 };

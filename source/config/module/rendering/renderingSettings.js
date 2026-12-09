@@ -1,16 +1,23 @@
-// style: file name of the rendering/style plugin that draws. mount: CSS selector of the layer that holds the canvas.
-// contextKeys: the settings WebGL fixes when the renderer is made; changing one builds a new renderer after applyDelay ms. Any other setting changes the running renderer.
+// Host settings for the rendering feature.
 export default {
-  contextKeys     : ['antialias', 'powerPreference'],
-  applyDelay      : 150,
-  style           : 'pr',
-  mount           : '#viewport',
-  antialias       : true,
-  powerPreference : 'high-performance',
-  maxPixelRatio   : 2,
+  contextKeys         : ['antialias', 'powerPreference'],
+  applyDelay          : 150,
+  style               : 'pr',
+  viewMode            : 'lit',
+  mount               : '#viewport',
+  antialias           : true,
+  powerPreference     : 'high-performance',
+  maxPixelRatio       : 2,
+  reversedZ           : true,
+  shadowsEnabled      : true,
+  shadowType          : 'pcfSoft',
+  maxPendingGpuQueries: 8,
 };
 
 export const ui = {
+  reversedZ       : { type: 'checkbox', label: 'Reversed-Z depth buffer' },
+  shadowsEnabled  : { type: 'checkbox', label: 'Enable shadows' },
+  shadowType      : { type: 'dropdown', label: 'Shadow map type', options: ['basic', 'pcf', 'pcfSoft', 'vsm'] },
   antialias       : { type: 'checkbox', label: 'Antialias' },
   powerPreference : { type: 'dropdown', label: 'Power preference', options: ['default', 'high-performance', 'low-power'] },
   maxPixelRatio   : { type: 'slider', label: 'Max pixel ratio', min: 1, max: 4, step: 0.25 },

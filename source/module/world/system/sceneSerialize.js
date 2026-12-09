@@ -1,22 +1,49 @@
-// Turns the entities in the world back into the scene file format. Returns { serialize() }; the host exposes it as world.serialize().
-// Transforms are read from the objects (so an editor can move them); everything else comes from the entity data as loaded.
-import { transformRead } from '../lib/transformKeep.js';
+// Serializes the live world state back into a .scene.json payload, preserving container child order.
+import { serializeLightProps } from '../lib/lightSync.js';
+import { transformRead }       from '../lib/transformKeep.js';
 
 export const activate = (ctx, { store }) => ({
   serialize() {
     const decimals = ctx.settings.get('decimals');
 
-    return {
-      version  : store.schemaVersion,
-      name     : store.info.name ?? '',
-      entities : [...store.entities.values()].map(({ data, object }) => ({
+    // Preserve hierarchy child order inside LightingRig & WorldEntities so user reordering survives save/load.
+    const orderedIds = [];
+    const seen       = new Set();
+    for (const root of [store.roots?.lighting, store.roots?.entities]) {
+      for (const child of root?.children ?? []) {
+        const id = child.userData?.entityId;
+        if (id && store.entities.has(id) && !seen.has(id)) {
+          seen.add(id);
+          orderedIds.push(id);
+        }
+      }
+    }
+    for (const id of store.entities.keys()) {
+      if (!seen.has(id)) orderedIds.push(id);
+    }
+
+    const entities = orderedIds.map((id) => {
+      const { data, object } = store.entities.get(id);
+      let asset = data.asset !== undefined ? structuredClone(data.asset) : undefined;
+      if (object?.isLight) {
+        const lightProps = serializeLightProps(object);
+        asset = { ...(asset ?? { type: 'light', lightType: object.userData?.presetType ?? 'point' }), ...lightProps };
+      }
+      return {
         id       : data.id,
-        name     : data.name,
+        name     : object.name || data.name || data.id,
         category : data.category,
-        ...(data.asset !== undefined && { asset: data.asset }),
+        ...(asset !== undefined && { asset }),
         transform: transformRead(object, decimals),
-        metadata : structuredClone(data.metadata),
-      })),
+        metadata : structuredClone(data.metadata ?? {}),
+      };
+    });
+
+    return {
+      version : store.schemaVersion,
+      name    : store.info.name ?? '',
+      ...(store.info.hdri ? { environment: store.info.hdri } : {}),
+      entities,
     };
   },
 });

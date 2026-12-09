@@ -85,9 +85,9 @@ npm run dev
 
 #### What It Is
 
-- Loads a scene file (`*.scene.json`) from a content pack.
-- Player walks the scene in first person with collision.
-- Editor mode exists but is still being built (stub camera only).
+- Loads a scene file (`*.scene.json`) from a content pack (`engineContent` or writable `userContent`).
+- Player walks the scene in first person with hybrid capsule collision + gait/inertia/landing camera feel.
+- Full Editor mode: docked workspace (`toolbar`, `sidebar` with Hierarchy/Inspector/Render/Scene tabs, `contentBrowser` with live asset previews & click/drag placement, `stats` FPS/CPU/GPU/draw telemetry, `viewportGizmo` axis cube), transform gizmos (`select`, `translate`, `rotate`, `scale`), multi-camera editing (`surveyor` orbit/pan/zoom, `drone` free-fly, hybrid `walk`) with Perspective/Orthographic toggle (`Y`), 6 viewport view modes (`lit`, `unlit`, `wireframe`, `lighting`, `reflection`, `collision`) + live Reversed-Z toggle, and scene saving directly to `content/userContent/` packs (`content-write`) or local `.scene.json` download.
 - Everything visible or tunable is a **module** or **plugin**, found by folder scanning.
 - Every default value is a settings file. The engine has no hardcoded content.
 - Stack: Three.js (`three`), `three-mesh-bvh` (collision queries), Vite (dev server + build-time scanning). Plain JavaScript modules, no framework.
@@ -143,17 +143,17 @@ npm run dev
 7. **Playing.**
    - `world` loads the scene:
      1. `sceneLoad` reads the file.
-     2. One `entity` plugin per asset type builds objects.
-     3. `spatial` makes a solid set (BVH), one `collider` plugin per object.
-     4. `environment` plugins (sky, lighting, ground, landmarks) are added.
-   - `camera` runs `walk` mode (capsule, gravity, jump, step-up, slopes) from the `playerStart` entity.
-   - `rendering` draws with the `pr` style.
+     2. `entity` plugins (`box`, `shape`, `light`, `model` with Draco/Meshopt/`BatchedMesh`, `prefab`) build objects into `WorldEntities` / `LightingRig` containers.
+     3. `spatial` makes a solid set (BVH), one `collider` plugin (`mesh`, `bounds`, `none`) per object (kept in sync incrementally).
+     4. `environment` plugins (`sky`, `lighting`, `ground`, `landmarks`, `hdri`) are added.
+   - `camera` runs hybrid `walk` mode (capsule, gravity, jump, step-up, slopes + inertial accel/decel, `turnAroundBoost`, toggled `crouch`, gait head bob, and landing spring) from the `playerStart` entity.
+   - `rendering` draws with the `pr` style and active `viewMode` (`lit` by default, with live Reversed-Z enabled when supported).
    - `input` holds the pointer lock.
    - "Loading" = module chunks of the mode fetched on demand.
 8. **Pause and back.**
    - Losing pointer lock (Esc) → request `paused`. `pause` screen: Resume, Open editor, Settings, Main menu.
    - Resume → `playing`.
-   - Open editor → `editing` (`surveyor` camera, stub with fixed pose). Key bound to `app.play` (default `P`) → `playing`.
+   - Open editor → `editing`. Activates the docked editor workspace (`toolbar`, `sidebar`, `contentBrowser`, `stats`, `viewportGizmo`), transform tools (`select`, `translate`, `rotate`, `scale`), `viewportGuides` (infinite ground grid, ortho planes, XYZ axes alongside scene environment with per-layer visibility toggles), `selectionOutline` & `transformGizmo` overlays, multi-camera switching (`walk` `1`, `surveyor` `2`, `drone` `3`, projection toggle `Y`, camera preset pie menu `` ` ``, panel/settings pie menu `Tab`), viewport view modes (`4`–`9`), and `Alt+S` / `Alt+O` / `Alt+N` save/load/new scene commands. Key bound to `app.play` (default `P`) → `playing`.
 
 #### App Modes
 
@@ -319,22 +319,22 @@ source/
 │   └── lib/                    # Single-purpose kernel helpers
 │
 ├── module/                     # Features, as <feature>/<plugin kind>/<file>.js
-│   ├── input/                  # Keyboard, mouse, keybinds, pointer lock          # kind: device/
-│   ├── camera/                 # Camera ownership, pose saving, walk, surveyor    # kind: mode/
-│   ├── world/                  # Loaded scene, entities, collision, environment   # kinds: entity/ collider/ system/ environment/
-│   ├── rendering/              # Renderer and look of the frame                   # kinds: style/ postProcess/ (pass/ viewMode/ reserved)
-│   ├── content/                # Where scenes come from (engine, user)            # kind: source/
+│   ├── input/                  # Keyboard, mouse, chords, wheel/pinch, pointer lock # kind: device/
+│   ├── camera/                 # Camera ownership, persp/ortho, hybrid walk, surveyor, drone # kind: mode/
+│   ├── world/                  # Loaded scene, entities, batching, collision, environment # kinds: entity/ collider/ system/ environment/
+│   ├── rendering/              # Renderer, Reversed-Z, GPU telemetry, frame look # kinds: style/ viewMode/ postProcess/ (pass/ reserved)
+│   ├── content/                # Asset index, sources (engine, user), workspace scene save # kind: source/
 │   ├── theme/                  # Colors and UI scale as CSS variables             # kind: preset/
 │   ├── menu/                   # Full-screen menu screens                         # kind: screen/
 │   ├── interaction/            # Look at object, press key, something happens     # kind: action/
 │   ├── hud/                    # Always-on-screen info, not clickable             # kind: element/
-│   ├── popup/                  # Appears on demand, goes away                     # kind: item/
+│   ├── popup/                  # Appears on demand (confirm, pieMenu, settingsModal) # kind: item/
 │   └── editor/                 # Everything for editing a scene                   # kinds: tool/ panel/ inspectorSection/ command/
 │       # every feature = module.json (wiring) + module.js (host code) + lib/ (private helpers)
 │
 ├── ui-kit/                     # Shared UI building blocks
-│   ├── style/                  # token.css (default values), tokenContract.js, widget.css
-│   ├── widget/                 # Layout: button, panel, section, item, shelf. Fields: slider, number, checkbox, dropdown, readonly, color, keymap
+│   ├── style/                  # token.css (default values), tokenContract.js, tokenRead.js, widget.css
+│   ├── widget/                 # Layout/editor: dockLayout, panel, section, item, shelf, toolbar, tabs, tree, assetGrid, pieMenu, statList, axisGizmo, settingsTree. Fields: button, slider, number, scrubNumber, vectorRow, checkbox, dropdown, readonly, color, keymap
 │   ├── lib/fieldBuild.js       # Label row used by field widgets
 │   └── widgetRender.js         # Maps a `ui` type from a settings file to its widget
 │
@@ -379,25 +379,26 @@ Design comes from the graphics pipeline: fixed stages are provided by the engine
 | :--- | :--- | :--- |
 | Camera mode (walk, fly, drone...) | `module/camera/mode/` | plugin + settings |
 | Input device | `module/input/device/` | plugin + settings |
-| Asset type builder (box now; glb, prefab later) | `module/world/entity/` | plugin + settings |
-| Collider kind (mesh, bounds, none) | `module/world/collider/` | plugin + settings |
-| World system (scene load, serialize, spatial) | `module/world/system/` | plugin + settings |
-| Environment feature (sky, lighting, ground, fog...) | `module/world/environment/` | plugin + settings |
-| Rendering style (pr now, toon later) | `module/rendering/style/` | plugin + settings |
-| Screen effect over the frame | `module/rendering/postProcess/` | plugin + settings |
+| Asset type builder (`box`, `shape`, `light`, `model`, `prefab`) | `module/world/entity/` | plugin + settings |
+| Collider kind (`mesh`, `bounds`, `none`) | `module/world/collider/` | plugin + settings |
+| World system (`sceneLoad`, `sceneSerialize`, `spatial`) | `module/world/system/` | plugin + settings |
+| Environment feature (`sky`, `lighting`, `ground`, `landmarks`, `hdri`, `viewportGuides`...) | `module/world/environment/` | plugin + settings |
+| Rendering style (`pr` now, toon later) | `module/rendering/style/` | plugin + settings |
+| Viewport view mode (`lit`, `unlit`, `wireframe`, `lighting`, `reflection`, `collision`) | `module/rendering/viewMode/` | plugin + settings |
+| Screen effect over the frame (`selectionOutline`, `transformGizmo`...) | `module/rendering/postProcess/` | plugin + settings |
 | Theme preset (dark, light...) | `module/theme/preset/` | plugin + settings (tokens are the settings) |
 | Menu screen | `module/menu/screen/` | plugin + settings |
 | Content source | `module/content/source/` | plugin + settings |
 | Interaction action (info, toggle, teleport, sound) | `module/interaction/action/` | plugin + settings |
 | HUD element (crosshair, prompt) | `module/hud/element/` | plugin + settings |
-| Popup item (confirm, notice, pie menu) | `module/popup/item/` | plugin + settings |
+| Popup item (`confirm`, `pieMenu`, `settingsModal`) | `module/popup/item/` | plugin + settings |
 | Editor tool / panel / inspector section / command | `module/editor/{tool,panel,inspectorSection,command}/` | plugin + settings |
 | New field type for settings screen | `ui-kit/widget/<type>Create.js` | one widget file |
 | New asset file type | `.gitattributes` + `source/config/viteSettings.js` (`contentScan.folders`, optional `mime`) | one line each |
 | Scene, model, texture, sound | `content/<source>/<pack>/<folder>/` | the file (+ `pack.json` for a new pack) |
 | Whole new feature | `module/<feature>/` | `module.json` + `module.js` (+ plugin folders) |
 
-`rendering/pass` and `rendering/viewMode` are reserved: the host does not read them yet, so `npm run check` warns about files there.
+`rendering/pass` is reserved: the host does not read it yet, so `npm run check` warns about files there.
 
 #### Plugin Contract per Host
 
@@ -405,26 +406,27 @@ The host defines what a plugin receives (`api`, 2nd argument of `activate`) and 
 
 | Host / kind | `api` received | Plugin returns / must do | Notes |
 | :--- | :--- | :--- | :--- |
-| `camera/mode` | `{ pose }` (host's object, change in place) | Nothing. Never touch the camera object. Optional `serializeState`/`restoreState` for own data (crouch, orbit target). | Mode per app mode: setting `modeFor = { <app mode>: <file> }`. Per-mode settings read by the host: `start`, `onSwitchFrom` (`inherit` / `restore-own`), `useSpawn`, `action`, `keys` |
-| `input/device` | `{ press(code), release(code), look(dx, dy), clear() }` | Optional `{ lock: { request, release, active } }` | Other modules add keys with `input.bind(action, codes)` |
-| `world/entity` | `{ scene, store }` | `{ build(entity) -> Object3D }` | File name = asset `type` |
-| `world/collider` | `{ scene, store }` | `{ shapes(object) -> BufferGeometry[] }` in WORLD space | Static. Solid set builds BVH and disposes geometries |
-| `world/system` | `{ scene, store }` | Work done in `activate`/`update`, cleanup by `ctx.scope` | Order by `index` (`sceneLoad` before `spatial`, which has `index = 10`) |
-| `world/environment` | `{ scene, store }` | Same as system. Optional drop-in. | e.g. `sky` sets `scene.background`, restores in `ctx.scope.add` |
-| `rendering/style` | `{ renderer, scene, camera }` | `{ render(frame) }` | One runs: setting `style` |
-| `rendering/postProcess` | `{ renderer, scene, camera }` | `{ render(frame) }` | Runs after style, every frame, in `index` then id order. Must not clear the frame (set `renderer.autoClear = false` around own render, restore it) |
-| `theme/preset` | `{}` | `{ id, name, tokens }` | One applies: setting `preset`. Host writes each token as CSS variable (names: `ui-kit/style/tokenContract.js`, `colorBackground` → `--lp-color-background`) |
+| `camera/mode` | `{ pose, orthoHalfHeight: { get, set }, gizmoDragging(), requestFov(fov), fovTarget(), projection(), lens() }` (`pose` changed in place) | Optional `{ isNavigating?, canResetFov?, getTarget?, onExternalPose? }`. Never touch the camera object. Optional `serializeState`/`restoreState` for own data (crouch, orbit target). | Mode per app mode: setting `modeFor = { <app mode>: <file> }`. Per-mode settings read by the host: `start`, `onSwitchFrom` (`inherit` / `restore-own`), `useSpawn`, `action`, `keys` |
+| `input/device` | `{ suspended(), press(code, ev), release(code, ev), look(dx, dy), wheel(payload, ev), pinch(delta), pointerDown(p), pointerMove(p, locked), pointerUp(p), clear() }` | Optional `{ lock: { request, release, active }, setCursorHidden?(hidden) }` | Other modules add keys with `input.bind(action, codes)` |
+| `world/entity` | `{ scene, store }` | `{ build(entity) -> Object3D, catalog?(), defaultPosition?() }` | File name = asset `type` (`shape`/`light` default to `[0, 0, 0]`) |
+| `world/collider` | `{ scene, store }` | `{ shapes(object) -> BufferGeometry[] }` in WORLD space | Static & batched proxies. Solid set builds BVH and disposes geometries |
+| `world/system` | `{ scene, store }` | Work done in `activate`/`update`, optional `{ serialize? }` (`sceneSerialize`), cleanup by `ctx.scope` | Order by `index` (`sceneLoad` before `spatial`, which has `index = 10`) |
+| `world/environment` | `{ scene, store }` | Same as system. Optional drop-in. Should register `{ id, label, getVisible, setVisible }` in `store.environments`. | e.g. `sky` sets `scene.background`; `viewportGuides` attaches/updates editor grids and registers in `store.guides`; cleanup in `ctx.scope.add` |
+| `rendering/style` | `{ renderer, scene, camera }` (live getters) | `{ render(frame), resize?(w, h) }` | One runs: setting `style` |
+| `rendering/viewMode` | `{ renderer, scene, camera }` (live getters) | Optional `{ beforeRender?(api), afterRender?(api) }` (and/or setup/restore in `activate`/`ctx.scope`) | One runs: setting `viewMode`. Bound keys `view.mode.1..6` switch modes at runtime |
+| `rendering/postProcess` | `{ renderer, scene, camera }` (live getters) | `{ render(frame), resize?(w, h) }` | Runs after style, in `index` then id order. Must preserve frame (`renderer.autoClear = false`). Host calls module-exported `update(ctx, frame)` before render |
+| `theme/preset` | `{}` | `{ id, name, tokens }` | One applies: setting `preset`. Host writes `--lp-*` CSS variables and emits `theme:applied` |
 | `menu/screen` | `{ show(id), home(), refresh() }` | `{ build(options) -> element }` | `options.refresh` true = rebuilt, false = just opened. First screen per mode: setting `entry` |
 | `content/source` | `{}` | `{ root, writable }` | `root` = folder under `content/`. Unusable result = warned and left out |
 | `interaction/action` | `{}` | `{ run(target, params) }` | Run via `interaction.run(id, target, params)` → `{ ok, result }` or `{ ok:false, reason }`, never throws |
 | `hud/element` | `{}` | `{ build() -> element }` | Optional `update(ctx, frame)` each frame while shown. Mounted in setting `mount`. Not clickable |
 | `popup/item` | `{}` | `{ build(params, { close(value) }) -> element }` | Open via `popup.open(id, params)`. Same id again closes the first. Settings: `mount`, `closeOnModeChange` |
 | `editor/tool` | `{ selection }` | Work in `activate`/`update`/`ctx.on` | Only the chosen tool runs: setting `tool` |
-| `editor/panel` | `{ selection }` | `{ title, build() }` | Host docks it in a ui-kit panel inside setting `mount` |
-| `editor/inspectorSection` | `{ selection }` | `{ title, supports(selection), build(selection) }` | Asked by `editor.sections()` |
+| `editor/panel` | `{ selection }` | `{ title, slot, build(), dockMeta? }` (`slot`: `'top' \| 'right' \| 'bottom' \| 'overlay'`) | Host docks it via `panelDock` in a ui-kit layout inside setting `mount` |
+| `editor/inspectorSection` | `{ selection }` | `{ title, supports(selection), build(selection) }` | Asked by `editor.sections(selection)` |
 | `editor/command` | `{ selection }` | `{ run(params) }` | Run via `editor.run(id, params)` |
 
-World host `store`: `info {id, name}`, `entities Map id -> {data, object}`, `builder(type)`, `collider(name)`, `solids.add(object, colliderName, owner) -> remove()`, `schemaVersion`, `spawnCategory`.
+World host `store`: `info { id, name, hdri }`, `roots { entities, lighting }`, `entities Map id -> { data, object }`, `environments Map`, `guides`, `hdri`, `batchPool`, `shadowFit`, `builder(type)`, `collider(name)`, `solids.add(object, colliderName, owner) -> remove()`, `spawnEntity`, `removeEntity`, `schemaVersion`, `spawnCategory`, `defaultSceneName`.
 
 Collider choice per entity, in order: `asset.collision` → setting `colliderByType[asset.type]` → setting `colliderDefault`. No geometry = no solid.
 
@@ -508,7 +510,7 @@ Part rules: an item without its own `appModes` follows its module's `appModes`. 
 
 Services: `settings`, `input`, `world`, `spatial`, `camera`, `rendering`, `theme`, `content`, `hud`, `popup`, `interaction`, `editor`. Provided by `app/main.js`: `content-manifest`, `content-watch`, `content-write`.
 
-Bus events: `mode:changed`, `settings:changed`, `module:failed`, `module:progress`, `bus:error`, `app:flush`, `input:click`, `input:lockChanged`, `input:action`, `rendering:resized`, `interaction:ran`, `editor:selectionChanged`, `editor:toolChanged`.
+Bus events: `mode:changed`, `settings:changed`, `module:failed`, `module:progress`, `bus:error`, `app:flush`, `theme:applied`, `input:click`, `input:lockChanged`, `input:action`, `input:actionUp`, `input:wheel`, `input:pinch`, `input:pointerDown`, `input:pointerMove`, `input:pointerUp`, `world:sceneLoaded`, `world:entityAdded`, `world:entityRemoved`, `world:transformUpdated`, `world:entityTransformed`, `world:environmentChanged`, `world:hdriChanged`, `world:changed`, `camera:modeChanged`, `camera:activeCameraChanged`, `camera:lensChanged`, `rendering:resized`, `rendering:viewModeChanged`, `rendering:reversedZChanged`, `interaction:ran`, `editor:selectionChanged`, `editor:toolChanged`, `editor:spaceChanged`, `editor:panelVisibilityChanged`, `editor:hudChanged`, `editor:sceneSaved`.
 
 `module.json` keys: `appModes` (default every mode), `phase` (`input` | `simulate` | `render` | `ui`, default `simulate`), `index` (default 0), `requires` (module ids that must be active in the mode, else the module is skipped with a message), `parts`, `contributes`, `name`.
 
@@ -575,10 +577,10 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 
 - Drop the file into the right folder of a pack: `content/<source>/<pack>/<folder>/`.
 - New pack: create the folder + `pack.json` (`id`, `name`, `version`, `defaultScene`, `thumbnail`). `defaultScene` and `thumbnail` are paths inside the pack.
-- Scene file `*.scene.json`: `{ version, name, entities: [{ id, name, category, asset?: { type, size?, color?, collision? }, transform: { position, rotation? }, metadata }] }`.
+- Scene file `*.scene.json`: `{ version, name, environment?, entities: [{ id, name, category, asset?: { type, ... }, transform: { position, rotation?, scale? }, metadata }] }`.
   - `version` must equal `schemaVersion` (world setting).
   - Entity with `category` = `playerStart` (setting `spawnCategory`) marks the spawn point.
-  - `asset.type` = name of an `world/entity` plugin.
+  - `asset.type` = name of an `world/entity` plugin (`box`, `shape`, `light`, `model`, `prefab`).
 - Scene needs a new asset type → add the `world/entity` plugin first (and a `collider` if the default is not right).
 - Scene id = `<pack id>:<scene name>`. Neither may contain `:`.
 
@@ -588,240 +590,350 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 
 - **done** = written and working in its current scope.
 - **wip** = stub or placeholder still to replace.
-- Only existing files are counted. Folders holding only `.gitkeep` (plugin folders of `interaction`, `hud`, `popup`, `editor`, empty content folders) count 0.
+- Only existing files are counted. Folders holding only `.gitkeep` (plugin folders of `interaction`, `hud`, `rendering/pass`, empty content folders) count 0.
 - `nrp assign` = `-` until a file is assigned to a member.
 - Overview rows are top-level folders; each row includes everything inside its subfolders.
 
 #### Engine
 
-207/209 completed (99.04%)
+319/319 completed (100.00%)
 
 ##### Overview
 
 | source folder | wip | done | total |
 | :--- | ---: | ---: | ---: |
 | app | 0 | 3 | 3 |
-| config | 1 | 36 | 37 |
+| config | 0 | 76 | 76 |
 | core | 0 | 41 | 41 |
-| module | 1 | 60 | 61 |
-| shared | 0 | 7 | 7 |
+| module | 0 | 117 | 117 |
+| shared | 0 | 10 | 10 |
 | tool | 0 | 43 | 43 |
-| ui-kit | 0 | 17 | 17 |
-| **total** | **2** | **207** | **209** |
+| ui-kit | 0 | 29 | 29 |
+| **total** | **0** | **319** | **319** |
 
 ##### Detail
 
 | source full | nrp assign | status |
 | :--- | :--- | :--- |
-| source/app/index.html | - | wip |
-| source/app/main.js | - | wip |
-| source/app/style.css | - | wip |
-| source/config/checkSettings.js | - | wip |
-| source/config/coreSettings.js | - | wip |
-| source/config/module/camera/cameraSettings.js | - | wip |
-| source/config/module/camera/mode/surveyorSettings.js | - | wip |
-| source/config/module/camera/mode/walkSettings.js | - | wip |
-| source/config/module/content/contentSettings.js | - | wip |
-| source/config/module/content/source/engineSettings.js | - | wip |
-| source/config/module/content/source/userSettings.js | - | wip |
-| source/config/module/editor/editorSettings.js | - | wip |
-| source/config/module/hud/hudSettings.js | - | wip |
-| source/config/module/input/device/keyboardMouseSettings.js | - | wip |
-| source/config/module/input/inputSettings.js | - | wip |
-| source/config/module/menu/menuSettings.js | - | wip |
-| source/config/module/menu/screen/closedSettings.js | - | wip |
-| source/config/module/menu/screen/mainSettings.js | - | wip |
-| source/config/module/menu/screen/pauseSettings.js | - | wip |
-| source/config/module/menu/screen/scenesSettings.js | - | wip |
-| source/config/module/menu/screen/settingsSettings.js | - | wip |
-| source/config/module/popup/popupSettings.js | - | wip |
-| source/config/module/rendering/renderingSettings.js | - | wip |
-| source/config/module/rendering/style/prSettings.js | - | wip |
-| source/config/module/theme/preset/darkSettings.js | - | wip |
-| source/config/module/theme/preset/lightSettings.js | - | wip |
-| source/config/module/theme/themeSettings.js | - | wip |
-| source/config/module/world/collider/boundsSettings.js | - | wip |
-| source/config/module/world/collider/meshSettings.js | - | wip |
-| source/config/module/world/entity/boxSettings.js | - | wip |
-| source/config/module/world/environment/groundSettings.js | - | wip |
-| source/config/module/world/environment/landmarksSettings.js | - | wip |
-| source/config/module/world/environment/lightingSettings.js | - | wip |
-| source/config/module/world/environment/skySettings.js | - | wip |
-| source/config/module/world/system/sceneLoadSettings.js | - | wip |
-| source/config/module/world/system/sceneSerializeSettings.js | - | wip |
-| source/config/module/world/system/spatialSettings.js | - | wip |
-| source/config/module/world/worldSettings.js | - | wip |
-| source/config/projectSettings.js | - | wip |
-| source/config/viteSettings.js | - | wip |
-| source/core/bootStart.js | - | wip |
-| source/core/busCreate.js | - | wip |
-| source/core/lib/callDebounce.js | - | wip |
-| source/core/lib/callThrottle.js | - | wip |
-| source/core/lib/clockAdvance.js | - | wip |
-| source/core/lib/contextCreate.js | - | wip |
-| source/core/lib/frameBuild.js | - | wip |
-| source/core/lib/guardAsk.js | - | wip |
-| source/core/lib/guardUnload.js | - | wip |
-| source/core/lib/launchKeep.js | - | wip |
-| source/core/lib/manifestRead.js | - | wip |
-| source/core/lib/modeCollect.js | - | wip |
-| source/core/lib/modeMatch.js | - | wip |
-| source/core/lib/moduleCheck.js | - | wip |
-| source/core/lib/moduleImport.js | - | wip |
-| source/core/lib/moduleSort.js | - | wip |
-| source/core/lib/pageHook.js | - | wip |
-| source/core/lib/pageReload.js | - | wip |
-| source/core/lib/partCollect.js | - | wip |
-| source/core/lib/phaseRun.js | - | wip |
-| source/core/lib/pluginCheck.js | - | wip |
-| source/core/lib/rafDrive.js | - | wip |
-| source/core/lib/savedFetch.js | - | wip |
-| source/core/lib/sessionSlug.js | - | wip |
-| source/core/lib/settingsDiff.js | - | wip |
-| source/core/lib/settingsMerge.js | - | wip |
-| source/core/lib/stepSplit.js | - | wip |
-| source/core/lib/storageWrap.js | - | wip |
-| source/core/lib/transitionCheck.js | - | wip |
-| source/core/lib/uiCheck.js | - | wip |
-| source/core/logWrite.js | - | wip |
-| source/core/loopRun.js | - | wip |
-| source/core/modeSwitch.js | - | wip |
-| source/core/moduleRun.js | - | wip |
-| source/core/pluginRun.js | - | wip |
-| source/core/scopeOpen.js | - | wip |
-| source/core/serviceRegister.js | - | wip |
-| source/core/sessionKeep.js | - | wip |
-| source/core/settingsBind.js | - | wip |
-| source/core/settingsResolve.js | - | wip |
-| source/core/settingsSave.js | - | wip |
-| source/module/camera/lib/bodyMove.js | - | wip |
-| source/module/camera/lib/bodyShape.js | - | wip |
-| source/module/camera/lib/bodyStand.js | - | wip |
-| source/module/camera/lib/poseKeep.js | - | wip |
-| source/module/camera/mode/surveyor.js | - | wip |
-| source/module/camera/mode/walk.js | - | wip |
-| source/module/camera/module.js | - | wip |
-| source/module/camera/module.json | - | wip |
-| source/module/content/lib/sceneIndex.js | - | wip |
-| source/module/content/lib/sourceCheck.js | - | wip |
-| source/module/content/module.js | - | wip |
-| source/module/content/module.json | - | wip |
-| source/module/content/source/engine.js | - | wip |
-| source/module/content/source/user.js | - | wip |
-| source/module/editor/lib/panelDock.js | - | wip |
-| source/module/editor/lib/sectionList.js | - | wip |
-| source/module/editor/module.js | - | wip |
-| source/module/editor/module.json | - | wip |
-| source/module/hud/module.js | - | wip |
-| source/module/hud/module.json | - | wip |
-| source/module/input/device/keyboardMouse.js | - | wip |
-| source/module/input/lib/shortcutBlock.js | - | wip |
-| source/module/input/module.js | - | wip |
-| source/module/input/module.json | - | wip |
-| source/module/interaction/module.js | - | wip |
-| source/module/interaction/module.json | - | wip |
-| source/module/menu/lib/screenBuild.js | - | wip |
-| source/module/menu/lib/settingsBuild.js | - | wip |
-| source/module/menu/module.js | - | wip |
-| source/module/menu/module.json | - | wip |
-| source/module/menu/screen/closed.js | - | wip |
-| source/module/menu/screen/main.js | - | wip |
-| source/module/menu/screen/pause.js | - | wip |
-| source/module/menu/screen/scenes.js | - | wip |
-| source/module/menu/screen/settings.js | - | wip |
-| source/module/popup/module.js | - | wip |
-| source/module/popup/module.json | - | wip |
-| source/module/rendering/module.js | - | wip |
-| source/module/rendering/module.json | - | wip |
-| source/module/rendering/style/pr.js | - | wip |
-| source/module/theme/module.js | - | wip |
-| source/module/theme/module.json | - | wip |
-| source/module/theme/preset/dark.js | - | wip |
-| source/module/theme/preset/light.js | - | wip |
-| source/module/world/collider/bounds.js | - | wip |
-| source/module/world/collider/mesh.js | - | wip |
-| source/module/world/collider/none.js | - | wip |
-| source/module/world/entity/box.js | - | wip |
-| source/module/world/environment/ground.js | - | wip |
-| source/module/world/environment/landmarks.js | - | wip |
-| source/module/world/environment/lighting.js | - | wip |
-| source/module/world/environment/sky.js | - | wip |
-| source/module/world/lib/geometryBake.js | - | wip |
-| source/module/world/lib/sceneParse.js | - | wip |
-| source/module/world/lib/solidSet.js | - | wip |
-| source/module/world/lib/transformKeep.js | - | wip |
-| source/module/world/module.js | - | wip |
-| source/module/world/module.json | - | wip |
-| source/module/world/system/sceneLoad.js | - | wip |
-| source/module/world/system/sceneSerialize.js | - | wip |
-| source/module/world/system/spatial.js | - | wip |
-| source/shared/disposal/objectDispose.js | - | wip |
-| source/shared/math/angleWrap.js | - | wip |
-| source/shared/math/numberClamp.js | - | wip |
-| source/shared/naming/nameHumanize.js | - | wip |
-| source/shared/naming/nameUnique.js | - | wip |
-| source/shared/plugin/callSafe.js | - | wip |
-| source/shared/plugin/pluginTrack.js | - | wip |
-| source/tool/check/check.js | - | wip |
-| source/tool/check/lib/codeStrip.js | - | wip |
-| source/tool/check/lib/globalCheck.js | - | wip |
-| source/tool/check/lib/importCheck.js | - | wip |
-| source/tool/check/lib/importRead.js | - | wip |
-| source/tool/check/lib/kindRead.js | - | wip |
-| source/tool/check/lib/layerFind.js | - | wip |
-| source/tool/check/lib/reportPrint.js | - | wip |
-| source/tool/check/lib/structureCheck.js | - | wip |
-| source/tool/check/lib/treeRead.js | - | wip |
-| source/tool/vite/contentScan.js | - | wip |
-| source/tool/vite/contentWrite.js | - | wip |
-| source/tool/vite/lib/directoryScan.js | - | wip |
-| source/tool/vite/lib/directoryWalk.js | - | wip |
-| source/tool/vite/lib/exportRead.js | - | wip |
-| source/tool/vite/lib/fileEmit.js | - | wip |
-| source/tool/vite/lib/fileMatch.js | - | wip |
-| source/tool/vite/lib/fileServe.js | - | wip |
-| source/tool/vite/lib/fileWatch.js | - | wip |
-| source/tool/vite/lib/fileWrite.js | - | wip |
-| source/tool/vite/lib/gitAttributesRead.js | - | wip |
-| source/tool/vite/lib/hiddenCheck.js | - | wip |
-| source/tool/vite/lib/jsonSend.js | - | wip |
-| source/tool/vite/lib/packFind.js | - | wip |
-| source/tool/vite/lib/pathContain.js | - | wip |
-| source/tool/vite/lib/pathNormalize.js | - | wip |
-| source/tool/vite/lib/pathRealContain.js | - | wip |
-| source/tool/vite/lib/projectRootFind.js | - | wip |
-| source/tool/vite/lib/requestBodyRead.js | - | wip |
-| source/tool/vite/lib/sameOrigin.js | - | wip |
-| source/tool/vite/lib/savedServe.js | - | wip |
-| source/tool/vite/lib/settingsMerge.js | - | wip |
-| source/tool/vite/lib/sourceRead.js | - | wip |
-| source/tool/vite/lib/tableFormat.js | - | wip |
-| source/tool/vite/lib/virtualModuleCreate.js | - | wip |
-| source/tool/vite/lib/writeResolve.js | - | wip |
-| source/tool/vite/lib/writeServe.js | - | wip |
-| source/tool/vite/savedSync.js | - | wip |
-| source/tool/vite/serverHttps.js | - | wip |
-| source/tool/vite/settingsResolve.js | - | wip |
-| source/tool/vite/sourceAppRoot.js | - | wip |
-| source/tool/vite/sourceConfigScan.js | - | wip |
-| source/tool/vite/sourceModuleScan.js | - | wip |
-| source/ui-kit/lib/fieldBuild.js | - | wip |
-| source/ui-kit/style/token.css | - | wip |
-| source/ui-kit/style/tokenContract.js | - | wip |
-| source/ui-kit/style/widget.css | - | wip |
-| source/ui-kit/widget/buttonCreate.js | - | wip |
-| source/ui-kit/widget/checkboxCreate.js | - | wip |
-| source/ui-kit/widget/colorCreate.js | - | wip |
-| source/ui-kit/widget/dropdownCreate.js | - | wip |
-| source/ui-kit/widget/itemCreate.js | - | wip |
-| source/ui-kit/widget/keymapCreate.js | - | wip |
-| source/ui-kit/widget/numberCreate.js | - | wip |
-| source/ui-kit/widget/panelCreate.js | - | wip |
-| source/ui-kit/widget/readonlyCreate.js | - | wip |
-| source/ui-kit/widget/sectionCreate.js | - | wip |
-| source/ui-kit/widget/shelfCreate.js | - | wip |
-| source/ui-kit/widget/sliderCreate.js | - | wip |
-| source/ui-kit/widgetRender.js | - | wip |
+| source/app/index.html | - | done |
+| source/app/main.js | - | done |
+| source/app/style.css | - | done |
+| source/config/checkSettings.js | - | done |
+| source/config/coreSettings.js | - | done |
+| source/config/module/camera/cameraSettings.js | - | done |
+| source/config/module/camera/mode/droneSettings.js | - | done |
+| source/config/module/camera/mode/surveyorSettings.js | - | done |
+| source/config/module/camera/mode/walkSettings.js | - | done |
+| source/config/module/content/contentSettings.js | - | done |
+| source/config/module/content/source/engineSettings.js | - | done |
+| source/config/module/content/source/userSettings.js | - | done |
+| source/config/module/editor/command/deleteSelectionSettings.js | - | done |
+| source/config/module/editor/command/duplicateSelectionSettings.js | - | done |
+| source/config/module/editor/command/loadSceneSettings.js | - | done |
+| source/config/module/editor/command/newSceneSettings.js | - | done |
+| source/config/module/editor/command/openSettingsSettings.js | - | done |
+| source/config/module/editor/command/saveSceneSettings.js | - | done |
+| source/config/module/editor/command/spawnPresetSettings.js | - | done |
+| source/config/module/editor/command/toggleHudSettings.js | - | done |
+| source/config/module/editor/command/toggleSpaceSettings.js | - | done |
+| source/config/module/editor/editorSettings.js | - | done |
+| source/config/module/editor/inspectorSection/entitySectionSettings.js | - | done |
+| source/config/module/editor/inspectorSection/lightSectionSettings.js | - | done |
+| source/config/module/editor/inspectorSection/transformSectionSettings.js | - | done |
+| source/config/module/editor/panel/contentBrowserSettings.js | - | done |
+| source/config/module/editor/panel/sidebarSettings.js | - | done |
+| source/config/module/editor/panel/statsSettings.js | - | done |
+| source/config/module/editor/panel/toolbarSettings.js | - | done |
+| source/config/module/editor/panel/viewportGizmoSettings.js | - | done |
+| source/config/module/editor/tool/rotateSettings.js | - | done |
+| source/config/module/editor/tool/scaleSettings.js | - | done |
+| source/config/module/editor/tool/selectSettings.js | - | done |
+| source/config/module/editor/tool/translateSettings.js | - | done |
+| source/config/module/hud/hudSettings.js | - | done |
+| source/config/module/input/device/keyboardMouseSettings.js | - | done |
+| source/config/module/input/inputSettings.js | - | done |
+| source/config/module/menu/menuSettings.js | - | done |
+| source/config/module/menu/screen/closedSettings.js | - | done |
+| source/config/module/menu/screen/mainSettings.js | - | done |
+| source/config/module/menu/screen/pauseSettings.js | - | done |
+| source/config/module/menu/screen/scenesSettings.js | - | done |
+| source/config/module/menu/screen/settingsSettings.js | - | done |
+| source/config/module/popup/item/confirmSettings.js | - | done |
+| source/config/module/popup/item/pieMenuSettings.js | - | done |
+| source/config/module/popup/item/settingsModalSettings.js | - | done |
+| source/config/module/popup/popupSettings.js | - | done |
+| source/config/module/rendering/postProcess/selectionOutlineSettings.js | - | done |
+| source/config/module/rendering/postProcess/transformGizmoSettings.js | - | done |
+| source/config/module/rendering/renderingSettings.js | - | done |
+| source/config/module/rendering/style/prSettings.js | - | done |
+| source/config/module/rendering/viewMode/collisionSettings.js | - | done |
+| source/config/module/rendering/viewMode/lightingSettings.js | - | done |
+| source/config/module/rendering/viewMode/litSettings.js | - | done |
+| source/config/module/rendering/viewMode/reflectionSettings.js | - | done |
+| source/config/module/rendering/viewMode/unlitSettings.js | - | done |
+| source/config/module/rendering/viewMode/wireframeSettings.js | - | done |
+| source/config/module/theme/preset/darkSettings.js | - | done |
+| source/config/module/theme/preset/lightSettings.js | - | done |
+| source/config/module/theme/themeSettings.js | - | done |
+| source/config/module/world/collider/boundsSettings.js | - | done |
+| source/config/module/world/collider/meshSettings.js | - | done |
+| source/config/module/world/entity/boxSettings.js | - | done |
+| source/config/module/world/entity/lightSettings.js | - | done |
+| source/config/module/world/entity/modelSettings.js | - | done |
+| source/config/module/world/entity/prefabSettings.js | - | done |
+| source/config/module/world/entity/shapeSettings.js | - | done |
+| source/config/module/world/environment/groundSettings.js | - | done |
+| source/config/module/world/environment/hdriSettings.js | - | done |
+| source/config/module/world/environment/landmarksSettings.js | - | done |
+| source/config/module/world/environment/lightingSettings.js | - | done |
+| source/config/module/world/environment/skySettings.js | - | done |
+| source/config/module/world/environment/viewportGuidesSettings.js | - | done |
+| source/config/module/world/system/sceneLoadSettings.js | - | done |
+| source/config/module/world/system/sceneSerializeSettings.js | - | done |
+| source/config/module/world/system/spatialSettings.js | - | done |
+| source/config/module/world/worldSettings.js | - | done |
+| source/config/projectSettings.js | - | done |
+| source/config/viteSettings.js | - | done |
+| source/core/bootStart.js | - | done |
+| source/core/busCreate.js | - | done |
+| source/core/lib/callDebounce.js | - | done |
+| source/core/lib/callThrottle.js | - | done |
+| source/core/lib/clockAdvance.js | - | done |
+| source/core/lib/contextCreate.js | - | done |
+| source/core/lib/frameBuild.js | - | done |
+| source/core/lib/guardAsk.js | - | done |
+| source/core/lib/guardUnload.js | - | done |
+| source/core/lib/launchKeep.js | - | done |
+| source/core/lib/manifestRead.js | - | done |
+| source/core/lib/modeCollect.js | - | done |
+| source/core/lib/modeMatch.js | - | done |
+| source/core/lib/moduleCheck.js | - | done |
+| source/core/lib/moduleImport.js | - | done |
+| source/core/lib/moduleSort.js | - | done |
+| source/core/lib/pageHook.js | - | done |
+| source/core/lib/pageReload.js | - | done |
+| source/core/lib/partCollect.js | - | done |
+| source/core/lib/phaseRun.js | - | done |
+| source/core/lib/pluginCheck.js | - | done |
+| source/core/lib/rafDrive.js | - | done |
+| source/core/lib/savedFetch.js | - | done |
+| source/core/lib/sessionSlug.js | - | done |
+| source/core/lib/settingsDiff.js | - | done |
+| source/core/lib/settingsMerge.js | - | done |
+| source/core/lib/stepSplit.js | - | done |
+| source/core/lib/storageWrap.js | - | done |
+| source/core/lib/transitionCheck.js | - | done |
+| source/core/lib/uiCheck.js | - | done |
+| source/core/logWrite.js | - | done |
+| source/core/loopRun.js | - | done |
+| source/core/modeSwitch.js | - | done |
+| source/core/moduleRun.js | - | done |
+| source/core/pluginRun.js | - | done |
+| source/core/scopeOpen.js | - | done |
+| source/core/serviceRegister.js | - | done |
+| source/core/sessionKeep.js | - | done |
+| source/core/settingsBind.js | - | done |
+| source/core/settingsResolve.js | - | done |
+| source/core/settingsSave.js | - | done |
+| source/module/camera/lib/bodyMove.js | - | done |
+| source/module/camera/lib/bodyShape.js | - | done |
+| source/module/camera/lib/bodyStand.js | - | done |
+| source/module/camera/lib/poseKeep.js | - | done |
+| source/module/camera/lib/walkFeel.js | - | done |
+| source/module/camera/mode/drone.js | - | done |
+| source/module/camera/mode/surveyor.js | - | done |
+| source/module/camera/mode/walk.js | - | done |
+| source/module/camera/module.js | - | done |
+| source/module/camera/module.json | - | done |
+| source/module/content/lib/assetIndex.js | - | done |
+| source/module/content/lib/sceneIndex.js | - | done |
+| source/module/content/lib/sourceCheck.js | - | done |
+| source/module/content/module.js | - | done |
+| source/module/content/module.json | - | done |
+| source/module/content/source/engine.js | - | done |
+| source/module/content/source/user.js | - | done |
+| source/module/editor/command/deleteSelection.js | - | done |
+| source/module/editor/command/duplicateSelection.js | - | done |
+| source/module/editor/command/loadScene.js | - | done |
+| source/module/editor/command/newScene.js | - | done |
+| source/module/editor/command/openSettings.js | - | done |
+| source/module/editor/command/saveScene.js | - | done |
+| source/module/editor/command/spawnPreset.js | - | done |
+| source/module/editor/command/toggleHud.js | - | done |
+| source/module/editor/command/toggleSpace.js | - | done |
+| source/module/editor/inspectorSection/entitySection.js | - | done |
+| source/module/editor/inspectorSection/lightSection.js | - | done |
+| source/module/editor/inspectorSection/transformSection.js | - | done |
+| source/module/editor/lib/assetPreview.js | - | done |
+| source/module/editor/lib/gizmoDrag.js | - | done |
+| source/module/editor/lib/panelDock.js | - | done |
+| source/module/editor/lib/pickEntity.js | - | done |
+| source/module/editor/lib/placementSession.js | - | done |
+| source/module/editor/lib/sectionList.js | - | done |
+| source/module/editor/lib/toolBase.js | - | done |
+| source/module/editor/module.js | - | done |
+| source/module/editor/module.json | - | done |
+| source/module/editor/panel/contentBrowser.js | - | done |
+| source/module/editor/panel/sidebar.js | - | done |
+| source/module/editor/panel/stats.js | - | done |
+| source/module/editor/panel/toolbar.js | - | done |
+| source/module/editor/panel/viewportGizmo.js | - | done |
+| source/module/editor/tool/rotate.js | - | done |
+| source/module/editor/tool/scale.js | - | done |
+| source/module/editor/tool/select.js | - | done |
+| source/module/editor/tool/translate.js | - | done |
+| source/module/hud/module.js | - | done |
+| source/module/hud/module.json | - | done |
+| source/module/input/device/keyboardMouse.js | - | done |
+| source/module/input/lib/chordMatch.js | - | done |
+| source/module/input/lib/shortcutBlock.js | - | done |
+| source/module/input/module.js | - | done |
+| source/module/input/module.json | - | done |
+| source/module/interaction/module.js | - | done |
+| source/module/interaction/module.json | - | done |
+| source/module/menu/lib/screenBuild.js | - | done |
+| source/module/menu/lib/settingsBuild.js | - | done |
+| source/module/menu/module.js | - | done |
+| source/module/menu/module.json | - | done |
+| source/module/menu/screen/closed.js | - | done |
+| source/module/menu/screen/main.js | - | done |
+| source/module/menu/screen/pause.js | - | done |
+| source/module/menu/screen/scenes.js | - | done |
+| source/module/menu/screen/settings.js | - | done |
+| source/module/popup/item/confirm.js | - | done |
+| source/module/popup/item/pieMenu.js | - | done |
+| source/module/popup/item/settingsModal.js | - | done |
+| source/module/popup/module.js | - | done |
+| source/module/popup/module.json | - | done |
+| source/module/rendering/lib/depthMode.js | - | done |
+| source/module/rendering/lib/gizmoMesh.js | - | done |
+| source/module/rendering/lib/gpuTimer.js | - | done |
+| source/module/rendering/lib/sceneOverride.js | - | done |
+| source/module/rendering/module.js | - | done |
+| source/module/rendering/module.json | - | done |
+| source/module/rendering/postProcess/selectionOutline.js | - | done |
+| source/module/rendering/postProcess/transformGizmo.js | - | done |
+| source/module/rendering/style/pr.js | - | done |
+| source/module/rendering/viewMode/collision.js | - | done |
+| source/module/rendering/viewMode/lighting.js | - | done |
+| source/module/rendering/viewMode/lit.js | - | done |
+| source/module/rendering/viewMode/reflection.js | - | done |
+| source/module/rendering/viewMode/unlit.js | - | done |
+| source/module/rendering/viewMode/wireframe.js | - | done |
+| source/module/theme/module.js | - | done |
+| source/module/theme/module.json | - | done |
+| source/module/theme/preset/dark.js | - | done |
+| source/module/theme/preset/light.js | - | done |
+| source/module/world/collider/bounds.js | - | done |
+| source/module/world/collider/mesh.js | - | done |
+| source/module/world/collider/none.js | - | done |
+| source/module/world/entity/box.js | - | done |
+| source/module/world/entity/light.js | - | done |
+| source/module/world/entity/model.js | - | done |
+| source/module/world/entity/prefab.js | - | done |
+| source/module/world/entity/shape.js | - | done |
+| source/module/world/environment/ground.js | - | done |
+| source/module/world/environment/hdri.js | - | done |
+| source/module/world/environment/landmarks.js | - | done |
+| source/module/world/environment/lighting.js | - | done |
+| source/module/world/environment/sky.js | - | done |
+| source/module/world/environment/viewportGuides.js | - | done |
+| source/module/world/lib/batchGeometry.js | - | done |
+| source/module/world/lib/batchPool.js | - | done |
+| source/module/world/lib/directionalShadowFit.js | - | done |
+| source/module/world/lib/geometryBake.js | - | done |
+| source/module/world/lib/lightSync.js | - | done |
+| source/module/world/lib/sceneParse.js | - | done |
+| source/module/world/lib/solidSet.js | - | done |
+| source/module/world/lib/surfaceSnap.js | - | done |
+| source/module/world/lib/transformKeep.js | - | done |
+| source/module/world/module.js | - | done |
+| source/module/world/module.json | - | done |
+| source/module/world/system/sceneLoad.js | - | done |
+| source/module/world/system/sceneSerialize.js | - | done |
+| source/module/world/system/spatial.js | - | done |
+| source/shared/disposal/objectDispose.js | - | done |
+| source/shared/math/angleDistance.js | - | done |
+| source/shared/math/angleWrap.js | - | done |
+| source/shared/math/numberClamp.js | - | done |
+| source/shared/math/numberLerp.js | - | done |
+| source/shared/naming/keyLabelFormat.js | - | done |
+| source/shared/naming/nameHumanize.js | - | done |
+| source/shared/naming/nameUnique.js | - | done |
+| source/shared/plugin/callSafe.js | - | done |
+| source/shared/plugin/pluginTrack.js | - | done |
+| source/tool/check/check.js | - | done |
+| source/tool/check/lib/codeStrip.js | - | done |
+| source/tool/check/lib/globalCheck.js | - | done |
+| source/tool/check/lib/importCheck.js | - | done |
+| source/tool/check/lib/importRead.js | - | done |
+| source/tool/check/lib/kindRead.js | - | done |
+| source/tool/check/lib/layerFind.js | - | done |
+| source/tool/check/lib/reportPrint.js | - | done |
+| source/tool/check/lib/structureCheck.js | - | done |
+| source/tool/check/lib/treeRead.js | - | done |
+| source/tool/vite/contentScan.js | - | done |
+| source/tool/vite/contentWrite.js | - | done |
+| source/tool/vite/lib/directoryScan.js | - | done |
+| source/tool/vite/lib/directoryWalk.js | - | done |
+| source/tool/vite/lib/exportRead.js | - | done |
+| source/tool/vite/lib/fileEmit.js | - | done |
+| source/tool/vite/lib/fileMatch.js | - | done |
+| source/tool/vite/lib/fileServe.js | - | done |
+| source/tool/vite/lib/fileWatch.js | - | done |
+| source/tool/vite/lib/fileWrite.js | - | done |
+| source/tool/vite/lib/gitAttributesRead.js | - | done |
+| source/tool/vite/lib/hiddenCheck.js | - | done |
+| source/tool/vite/lib/jsonSend.js | - | done |
+| source/tool/vite/lib/packFind.js | - | done |
+| source/tool/vite/lib/pathContain.js | - | done |
+| source/tool/vite/lib/pathNormalize.js | - | done |
+| source/tool/vite/lib/pathRealContain.js | - | done |
+| source/tool/vite/lib/projectRootFind.js | - | done |
+| source/tool/vite/lib/requestBodyRead.js | - | done |
+| source/tool/vite/lib/sameOrigin.js | - | done |
+| source/tool/vite/lib/savedServe.js | - | done |
+| source/tool/vite/lib/settingsMerge.js | - | done |
+| source/tool/vite/lib/sourceRead.js | - | done |
+| source/tool/vite/lib/tableFormat.js | - | done |
+| source/tool/vite/lib/virtualModuleCreate.js | - | done |
+| source/tool/vite/lib/writeResolve.js | - | done |
+| source/tool/vite/lib/writeServe.js | - | done |
+| source/tool/vite/savedSync.js | - | done |
+| source/tool/vite/serverHttps.js | - | done |
+| source/tool/vite/settingsResolve.js | - | done |
+| source/tool/vite/sourceAppRoot.js | - | done |
+| source/tool/vite/sourceConfigScan.js | - | done |
+| source/tool/vite/sourceModuleScan.js | - | done |
+| source/ui-kit/lib/fieldBuild.js | - | done |
+| source/ui-kit/style/token.css | - | done |
+| source/ui-kit/style/tokenContract.js | - | done |
+| source/ui-kit/style/tokenRead.js | - | done |
+| source/ui-kit/style/widget.css | - | done |
+| source/ui-kit/widget/assetGridCreate.js | - | done |
+| source/ui-kit/widget/axisGizmoCreate.js | - | done |
+| source/ui-kit/widget/buttonCreate.js | - | done |
+| source/ui-kit/widget/checkboxCreate.js | - | done |
+| source/ui-kit/widget/colorCreate.js | - | done |
+| source/ui-kit/widget/dockLayoutCreate.js | - | done |
+| source/ui-kit/widget/dropdownCreate.js | - | done |
+| source/ui-kit/widget/itemCreate.js | - | done |
+| source/ui-kit/widget/keymapCreate.js | - | done |
+| source/ui-kit/widget/numberCreate.js | - | done |
+| source/ui-kit/widget/panelCreate.js | - | done |
+| source/ui-kit/widget/pieMenuCreate.js | - | done |
+| source/ui-kit/widget/readonlyCreate.js | - | done |
+| source/ui-kit/widget/scrubNumberCreate.js | - | done |
+| source/ui-kit/widget/sectionCreate.js | - | done |
+| source/ui-kit/widget/settingsTreeCreate.js | - | done |
+| source/ui-kit/widget/shelfCreate.js | - | done |
+| source/ui-kit/widget/sliderCreate.js | - | done |
+| source/ui-kit/widget/statListCreate.js | - | done |
+| source/ui-kit/widget/tabsCreate.js | - | done |
+| source/ui-kit/widget/toolbarCreate.js | - | done |
+| source/ui-kit/widget/treeCreate.js | - | done |
+| source/ui-kit/widget/vectorRowCreate.js | - | done |
+| source/ui-kit/widgetRender.js | - | done |
 
 #### Content
 

@@ -17,7 +17,7 @@ export default {
       setPreset : (file) => { ctx.settings.set('preset', file); return pending; },
     });
     ctx.settings.onChange((value, key) => {
-      if (key === 'preset') { if (tracker) pending = tracker.sync().then(apply); }
+      if (key === 'preset') { if (tracker) pending = tracker.sync().then(() => apply(ctx)); }
       else scaleApply(ctx);
     });
   },
@@ -35,7 +35,7 @@ export default {
       document.documentElement.style.removeProperty(tokenName('uiScale'));
     });
     fit();
-    await tracker.start(apply);
+    await tracker.start(() => apply(ctx));
   },
 
   deactivate() {
@@ -62,7 +62,7 @@ function clear() {
   applied = [];
 }
 
-function apply() {
+function apply(ctx) {
   clear();
   for (const { value } of tracker.entries()) {
     for (const [key, token] of Object.entries(value?.tokens ?? {})) {
@@ -71,4 +71,5 @@ function apply() {
       applied.push(name);
     }
   }
+  ctx?.emit('theme:applied', { preset: ctx.settings.get('preset') });
 }
