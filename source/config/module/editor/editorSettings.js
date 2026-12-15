@@ -6,6 +6,7 @@ export default {
   snapGridSize           : 1,
   uniformScale           : true,
   hudHidden              : false,
+  historyMaxEntries      : 40,
   sidebarWidthPx         : 300,
   contentBrowserHeightPx : 270,
   panelsVisible : {

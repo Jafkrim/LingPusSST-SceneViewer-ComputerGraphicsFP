@@ -385,13 +385,13 @@ Design comes from the graphics pipeline: fixed stages are provided by the engine
 | Environment feature (`sky`, `lighting`, `ground`, `landmarks`, `hdri`, `viewportGuides`...) | `module/world/environment/` | plugin + settings |
 | Rendering style (`pr` now, toon later) | `module/rendering/style/` | plugin + settings |
 | Viewport view mode (`lit`, `unlit`, `wireframe`, `lighting`, `reflection`, `collision`) | `module/rendering/viewMode/` | plugin + settings |
-| Screen effect over the frame (`selectionOutline`, `transformGizmo`...) | `module/rendering/postProcess/` | plugin + settings |
+| Screen effect over the frame (`bloomGrade`, `selectionOutline`, `transformGizmo`...) | `module/rendering/postProcess/` | plugin + settings |
 | Theme preset (dark, light...) | `module/theme/preset/` | plugin + settings (tokens are the settings) |
 | Menu screen | `module/menu/screen/` | plugin + settings |
 | Content source | `module/content/source/` | plugin + settings |
-| Interaction action (info, toggle, teleport, sound) | `module/interaction/action/` | plugin + settings |
-| HUD element (crosshair, prompt) | `module/hud/element/` | plugin + settings |
-| Popup item (`confirm`, `pieMenu`, `settingsModal`) | `module/popup/item/` | plugin + settings |
+| Interaction action (`info`, `teleport`, `toggleLight`, `toggleVisibility`...) | `module/interaction/action/` | plugin + settings |
+| HUD element (`crosshair`, `interactPrompt`, `compass`, `controlsHint`...) | `module/hud/element/` | plugin + settings |
+| Popup item (`confirm`, `infoCard`, `pieMenu`, `settingsModal`) | `module/popup/item/` | plugin + settings |
 | Editor tool / panel / inspector section / command | `module/editor/{tool,panel,inspectorSection,command}/` | plugin + settings |
 | New field type for settings screen | `ui-kit/widget/<type>Create.js` | one widget file |
 | New asset file type | `.gitattributes` + `source/config/viteSettings.js` (`contentScan.folders`, optional `mime`) | one line each |
@@ -510,7 +510,7 @@ Part rules: an item without its own `appModes` follows its module's `appModes`. 
 
 Services: `settings`, `input`, `world`, `spatial`, `camera`, `rendering`, `theme`, `content`, `hud`, `popup`, `interaction`, `editor`. Provided by `app/main.js`: `content-manifest`, `content-watch`, `content-write`.
 
-Bus events: `mode:changed`, `settings:changed`, `module:failed`, `module:progress`, `bus:error`, `app:flush`, `theme:applied`, `input:click`, `input:lockChanged`, `input:action`, `input:actionUp`, `input:wheel`, `input:pinch`, `input:pointerDown`, `input:pointerMove`, `input:pointerUp`, `world:sceneLoaded`, `world:entityAdded`, `world:entityRemoved`, `world:transformUpdated`, `world:entityTransformed`, `world:environmentChanged`, `world:hdriChanged`, `world:changed`, `camera:modeChanged`, `camera:activeCameraChanged`, `camera:lensChanged`, `rendering:resized`, `rendering:viewModeChanged`, `rendering:reversedZChanged`, `interaction:ran`, `editor:selectionChanged`, `editor:toolChanged`, `editor:spaceChanged`, `editor:panelVisibilityChanged`, `editor:hudChanged`, `editor:sceneSaved`.
+Bus events: `mode:changed`, `settings:changed`, `module:failed`, `module:progress`, `bus:error`, `app:flush`, `theme:applied`, `input:click`, `input:lockChanged`, `input:action`, `input:actionUp`, `input:wheel`, `input:pinch`, `input:pointerDown`, `input:pointerMove`, `input:pointerUp`, `world:sceneLoaded`, `world:entityAdded`, `world:entityRemoved`, `world:transformUpdated`, `world:entityTransformed`, `world:environmentChanged`, `world:hdriChanged`, `world:timeOfDayChanged`, `world:setTimeOfDay`, `world:changed`, `camera:modeChanged`, `camera:activeCameraChanged`, `camera:lensChanged`, `rendering:resized`, `rendering:viewModeChanged`, `rendering:reversedZChanged`, `interaction:focusChanged`, `interaction:ran`, `editor:selectionChanged`, `editor:toolChanged`, `editor:spaceChanged`, `editor:panelVisibilityChanged`, `editor:hudChanged`, `editor:sceneSaved`, `editor:historyChanged`.
 
 `module.json` keys: `appModes` (default every mode), `phase` (`input` | `simulate` | `render` | `ui`, default `simulate`), `index` (default 0), `requires` (module ids that must be active in the mode, else the module is skipped with a message), `parts`, `contributes`, `name`.
 
@@ -596,20 +596,20 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 
 #### Engine
 
-319/319 completed (100.00%)
+362/362 completed (100.00%)
 
 ##### Overview
 
 | source folder | wip | done | total |
 | :--- | ---: | ---: | ---: |
 | app | 0 | 3 | 3 |
-| config | 0 | 76 | 76 |
+| config | 0 | 96 | 96 |
 | core | 0 | 41 | 41 |
-| module | 0 | 117 | 117 |
+| module | 0 | 140 | 140 |
 | shared | 0 | 10 | 10 |
 | tool | 0 | 43 | 43 |
 | ui-kit | 0 | 29 | 29 |
-| **total** | **0** | **319** | **319** |
+| **total** | **0** | **362** | **362** |
 
 ##### Detail
 
@@ -627,18 +627,24 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 | source/config/module/content/contentSettings.js | - | done |
 | source/config/module/content/source/engineSettings.js | - | done |
 | source/config/module/content/source/userSettings.js | - | done |
+| source/config/module/editor/command/captureScreenshotSettings.js | - | done |
 | source/config/module/editor/command/deleteSelectionSettings.js | - | done |
+| source/config/module/editor/command/dropToGroundSettings.js | - | done |
 | source/config/module/editor/command/duplicateSelectionSettings.js | - | done |
 | source/config/module/editor/command/loadSceneSettings.js | - | done |
 | source/config/module/editor/command/newSceneSettings.js | - | done |
 | source/config/module/editor/command/openSettingsSettings.js | - | done |
+| source/config/module/editor/command/redoSettings.js | - | done |
 | source/config/module/editor/command/saveSceneSettings.js | - | done |
 | source/config/module/editor/command/spawnPresetSettings.js | - | done |
 | source/config/module/editor/command/toggleHudSettings.js | - | done |
 | source/config/module/editor/command/toggleSpaceSettings.js | - | done |
+| source/config/module/editor/command/undoSettings.js | - | done |
 | source/config/module/editor/editorSettings.js | - | done |
 | source/config/module/editor/inspectorSection/entitySectionSettings.js | - | done |
+| source/config/module/editor/inspectorSection/interactionSectionSettings.js | - | done |
 | source/config/module/editor/inspectorSection/lightSectionSettings.js | - | done |
+| source/config/module/editor/inspectorSection/materialSectionSettings.js | - | done |
 | source/config/module/editor/inspectorSection/transformSectionSettings.js | - | done |
 | source/config/module/editor/panel/contentBrowserSettings.js | - | done |
 | source/config/module/editor/panel/sidebarSettings.js | - | done |
@@ -649,9 +655,18 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 | source/config/module/editor/tool/scaleSettings.js | - | done |
 | source/config/module/editor/tool/selectSettings.js | - | done |
 | source/config/module/editor/tool/translateSettings.js | - | done |
+| source/config/module/hud/element/compassSettings.js | - | done |
+| source/config/module/hud/element/controlsHintSettings.js | - | done |
+| source/config/module/hud/element/crosshairSettings.js | - | done |
+| source/config/module/hud/element/interactPromptSettings.js | - | done |
 | source/config/module/hud/hudSettings.js | - | done |
 | source/config/module/input/device/keyboardMouseSettings.js | - | done |
 | source/config/module/input/inputSettings.js | - | done |
+| source/config/module/interaction/action/infoSettings.js | - | done |
+| source/config/module/interaction/action/teleportSettings.js | - | done |
+| source/config/module/interaction/action/toggleLightSettings.js | - | done |
+| source/config/module/interaction/action/toggleVisibilitySettings.js | - | done |
+| source/config/module/interaction/interactionSettings.js | - | done |
 | source/config/module/menu/menuSettings.js | - | done |
 | source/config/module/menu/screen/closedSettings.js | - | done |
 | source/config/module/menu/screen/mainSettings.js | - | done |
@@ -659,13 +674,17 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 | source/config/module/menu/screen/scenesSettings.js | - | done |
 | source/config/module/menu/screen/settingsSettings.js | - | done |
 | source/config/module/popup/item/confirmSettings.js | - | done |
+| source/config/module/popup/item/infoCardSettings.js | - | done |
 | source/config/module/popup/item/pieMenuSettings.js | - | done |
 | source/config/module/popup/item/settingsModalSettings.js | - | done |
 | source/config/module/popup/popupSettings.js | - | done |
+| source/config/module/rendering/postProcess/bloomGradeSettings.js | - | done |
 | source/config/module/rendering/postProcess/selectionOutlineSettings.js | - | done |
 | source/config/module/rendering/postProcess/transformGizmoSettings.js | - | done |
 | source/config/module/rendering/renderingSettings.js | - | done |
+| source/config/module/rendering/style/claySettings.js | - | done |
 | source/config/module/rendering/style/prSettings.js | - | done |
+| source/config/module/rendering/style/toonSettings.js | - | done |
 | source/config/module/rendering/viewMode/collisionSettings.js | - | done |
 | source/config/module/rendering/viewMode/lightingSettings.js | - | done |
 | source/config/module/rendering/viewMode/litSettings.js | - | done |
@@ -682,6 +701,7 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 | source/config/module/world/entity/modelSettings.js | - | done |
 | source/config/module/world/entity/prefabSettings.js | - | done |
 | source/config/module/world/entity/shapeSettings.js | - | done |
+| source/config/module/world/environment/fogSettings.js | - | done |
 | source/config/module/world/environment/groundSettings.js | - | done |
 | source/config/module/world/environment/hdriSettings.js | - | done |
 | source/config/module/world/environment/landmarksSettings.js | - | done |
@@ -752,20 +772,27 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 | source/module/content/module.json | - | done |
 | source/module/content/source/engine.js | - | done |
 | source/module/content/source/user.js | - | done |
+| source/module/editor/command/captureScreenshot.js | - | done |
 | source/module/editor/command/deleteSelection.js | - | done |
+| source/module/editor/command/dropToGround.js | - | done |
 | source/module/editor/command/duplicateSelection.js | - | done |
 | source/module/editor/command/loadScene.js | - | done |
 | source/module/editor/command/newScene.js | - | done |
 | source/module/editor/command/openSettings.js | - | done |
+| source/module/editor/command/redo.js | - | done |
 | source/module/editor/command/saveScene.js | - | done |
 | source/module/editor/command/spawnPreset.js | - | done |
 | source/module/editor/command/toggleHud.js | - | done |
 | source/module/editor/command/toggleSpace.js | - | done |
+| source/module/editor/command/undo.js | - | done |
 | source/module/editor/inspectorSection/entitySection.js | - | done |
+| source/module/editor/inspectorSection/interactionSection.js | - | done |
 | source/module/editor/inspectorSection/lightSection.js | - | done |
+| source/module/editor/inspectorSection/materialSection.js | - | done |
 | source/module/editor/inspectorSection/transformSection.js | - | done |
 | source/module/editor/lib/assetPreview.js | - | done |
 | source/module/editor/lib/gizmoDrag.js | - | done |
+| source/module/editor/lib/historyStack.js | - | done |
 | source/module/editor/lib/panelDock.js | - | done |
 | source/module/editor/lib/pickEntity.js | - | done |
 | source/module/editor/lib/placementSession.js | - | done |
@@ -782,6 +809,10 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 | source/module/editor/tool/scale.js | - | done |
 | source/module/editor/tool/select.js | - | done |
 | source/module/editor/tool/translate.js | - | done |
+| source/module/hud/element/compass.js | - | done |
+| source/module/hud/element/controlsHint.js | - | done |
+| source/module/hud/element/crosshair.js | - | done |
+| source/module/hud/element/interactPrompt.js | - | done |
 | source/module/hud/module.js | - | done |
 | source/module/hud/module.json | - | done |
 | source/module/input/device/keyboardMouse.js | - | done |
@@ -789,6 +820,11 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 | source/module/input/lib/shortcutBlock.js | - | done |
 | source/module/input/module.js | - | done |
 | source/module/input/module.json | - | done |
+| source/module/interaction/action/info.js | - | done |
+| source/module/interaction/action/teleport.js | - | done |
+| source/module/interaction/action/toggleLight.js | - | done |
+| source/module/interaction/action/toggleVisibility.js | - | done |
+| source/module/interaction/lib/raycastTarget.js | - | done |
 | source/module/interaction/module.js | - | done |
 | source/module/interaction/module.json | - | done |
 | source/module/menu/lib/screenBuild.js | - | done |
@@ -801,6 +837,7 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 | source/module/menu/screen/scenes.js | - | done |
 | source/module/menu/screen/settings.js | - | done |
 | source/module/popup/item/confirm.js | - | done |
+| source/module/popup/item/infoCard.js | - | done |
 | source/module/popup/item/pieMenu.js | - | done |
 | source/module/popup/item/settingsModal.js | - | done |
 | source/module/popup/module.js | - | done |
@@ -811,9 +848,12 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 | source/module/rendering/lib/sceneOverride.js | - | done |
 | source/module/rendering/module.js | - | done |
 | source/module/rendering/module.json | - | done |
+| source/module/rendering/postProcess/bloomGrade.js | - | done |
 | source/module/rendering/postProcess/selectionOutline.js | - | done |
 | source/module/rendering/postProcess/transformGizmo.js | - | done |
+| source/module/rendering/style/clay.js | - | done |
 | source/module/rendering/style/pr.js | - | done |
+| source/module/rendering/style/toon.js | - | done |
 | source/module/rendering/viewMode/collision.js | - | done |
 | source/module/rendering/viewMode/lighting.js | - | done |
 | source/module/rendering/viewMode/lit.js | - | done |
@@ -832,6 +872,7 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 | source/module/world/entity/model.js | - | done |
 | source/module/world/entity/prefab.js | - | done |
 | source/module/world/entity/shape.js | - | done |
+| source/module/world/environment/fog.js | - | done |
 | source/module/world/environment/ground.js | - | done |
 | source/module/world/environment/hdri.js | - | done |
 | source/module/world/environment/landmarks.js | - | done |
@@ -843,8 +884,10 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 | source/module/world/lib/directionalShadowFit.js | - | done |
 | source/module/world/lib/geometryBake.js | - | done |
 | source/module/world/lib/lightSync.js | - | done |
+| source/module/world/lib/materialOverride.js | - | done |
 | source/module/world/lib/sceneParse.js | - | done |
 | source/module/world/lib/solidSet.js | - | done |
+| source/module/world/lib/sunCycle.js | - | done |
 | source/module/world/lib/surfaceSnap.js | - | done |
 | source/module/world/lib/transformKeep.js | - | done |
 | source/module/world/module.js | - | done |

@@ -439,3 +439,138 @@
 .lp-editor-field { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .lp-editor-field__label { color: var(--lp-color-text-secondary); font-size: 11px; }
 
+/* Player HUD Elements (playing mode) */
+.lp-hud-crosshair {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: var(--lp-hud-crosshair-size, 14px);
+  height: var(--lp-hud-crosshair-size, 14px);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  transition: transform 120ms ease;
+}
+.lp-hud-crosshair__h,
+.lp-hud-crosshair__v,
+.lp-hud-crosshair__dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--lp-color-text);
+  border-radius: 1px;
+  transition: background-color 120ms ease;
+}
+.lp-hud-crosshair__h {
+  width: var(--lp-hud-crosshair-size, 14px);
+  height: var(--lp-hud-crosshair-thick, 2px);
+}
+.lp-hud-crosshair__v {
+  width: var(--lp-hud-crosshair-thick, 2px);
+  height: var(--lp-hud-crosshair-size, 14px);
+}
+.lp-hud-crosshair__dot {
+  width: var(--lp-hud-crosshair-dot, 3px);
+  height: var(--lp-hud-crosshair-dot, 3px);
+  border-radius: 50%;
+}
+.lp-hud-crosshair.is-interactive {
+  transform: translate(-50%, -50%) scale(1.25);
+}
+.lp-hud-crosshair.is-interactive .lp-hud-crosshair__h,
+.lp-hud-crosshair.is-interactive .lp-hud-crosshair__v,
+.lp-hud-crosshair.is-interactive .lp-hud-crosshair__dot {
+  background: var(--lp-color-accent);
+}
+
+.lp-hud-prompt {
+  position: fixed;
+  left: 50%;
+  bottom: 18%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: var(--lp-radius-md);
+  border: 1px solid var(--lp-color-border);
+  background: var(--lp-color-overlay);
+  color: var(--lp-color-text);
+  font-size: 13px;
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+}
+.lp-hud-prompt[hidden] { display: none; }
+.lp-hud-prompt__key {
+  padding: 2px 6px;
+  border-radius: var(--lp-radius-sm);
+  border: 1px solid var(--lp-color-accent);
+  background: var(--lp-color-accent);
+  color: var(--lp-color-accent-text);
+  font-family: var(--lp-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.lp-hud-compass {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 12px;
+  border-radius: var(--lp-radius-md);
+  border: 1px solid var(--lp-color-border);
+  background: var(--lp-color-overlay);
+  color: var(--lp-color-text);
+  font-family: var(--lp-font-mono);
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+}
+.lp-hud-compass[hidden] { display: none; }
+.lp-hud-compass__dir { font-size: 13px; font-weight: 700; color: var(--lp-color-accent); }
+.lp-hud-compass__deg { font-size: 11px; color: var(--lp-color-text-secondary); }
+
+.lp-hud-hints {
+  position: fixed;
+  left: 14px;
+  bottom: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: var(--lp-radius-md);
+  border: 1px solid var(--lp-color-border);
+  background: var(--lp-color-overlay);
+  color: var(--lp-color-text-secondary);
+  font-size: 11px;
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+}
+.lp-hud-hints[hidden] { display: none; }
+.lp-hud-hints__item { display: inline-flex; align-items: center; gap: 5px; }
+.lp-hud-hints__key {
+  padding: 1px 5px;
+  border-radius: var(--lp-radius-sm);
+  border: 1px solid var(--lp-color-border);
+  background: var(--lp-color-input);
+  color: var(--lp-color-text);
+  font-family: var(--lp-font-mono);
+  font-size: 10px;
+}
+
+.lp-info-card__subtitle {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--lp-color-text-muted);
+  margin-bottom: 6px;
+}
+.lp-info-card__body {
+  margin: 0;
+  color: var(--lp-color-text);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}

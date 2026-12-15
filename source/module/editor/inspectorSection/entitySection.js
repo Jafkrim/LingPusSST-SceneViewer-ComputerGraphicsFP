@@ -39,20 +39,23 @@ export function activate(ctx) {
         wrap.append(nameRow);
         wrap.append(readonlyCreate({ label: 'Category', value: data.category || data.asset?.type || 'entity' }));
         if (data.asset?.path) wrap.append(readonlyCreate({ label: 'Asset', value: data.asset.path.split('/').pop() }));
-
-        if (!object.isLight) {
-          wrap.append(dropdownCreate({
-            label   : 'Collision',
-            value   : data.asset?.collision ?? 'mesh',
-            options : ['mesh', 'bounds', 'none'],
-            onChange(next) {
-              data.asset = { ...(data.asset ?? { type: 'empty' }), collision: next };
-              world.notifyTransformChanged([data.id], { commit: true });
-            },
-          }));
-        }
       } else {
         wrap.append(readonlyCreate({ label: 'Selected', value: `${entries.length} entities` }));
+      }
+
+      const nonLights = entries.filter((e) => !e.object.isLight);
+      if (nonLights.length > 0) {
+        wrap.append(dropdownCreate({
+          label   : 'Collision',
+          value   : nonLights[0].data.asset?.collision ?? 'mesh',
+          options : ['mesh', 'bounds', 'none'],
+          onChange(next) {
+            for (const e of nonLights) {
+              e.data.asset = { ...(e.data.asset ?? { type: 'empty' }), collision: next };
+            }
+            world.notifyTransformChanged(nonLights.map((e) => e.data.id), { commit: true });
+          },
+        }));
       }
 
       const allVis = entries.every((e) => e.object.visible);

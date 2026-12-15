@@ -15,6 +15,7 @@ export default {
 };
 
 export const ui = {
+  style           : { type: 'dropdown', label: 'Rendering style', options: ['pr', 'toon', 'clay'] },
   reversedZ       : { type: 'checkbox', label: 'Reversed-Z depth buffer' },
   shadowsEnabled  : { type: 'checkbox', label: 'Enable shadows' },
   shadowType      : { type: 'dropdown', label: 'Shadow map type', options: ['basic', 'pcf', 'pcfSoft', 'vsm'] },

@@ -2,6 +2,7 @@
 // An element plugin receives api = {} and returns { build() }, build() returns the element to show. The id of an element is its file name.
 // An element may also export update(ctx, frame), which runs every frame while it is shown. Elements are shown in plugin order inside the layer
 // named by the setting "mount". Provides the "hud" service: ids() and element(id) (the built element, or null).
+import '../../ui-kit/style/widget.css';
 import { pluginTrack } from '../../shared/plugin/pluginTrack.js';
 
 let tracker = null;

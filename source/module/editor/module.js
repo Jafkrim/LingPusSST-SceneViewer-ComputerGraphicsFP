@@ -2,14 +2,17 @@
 // Coordinates viewport picking, transform gizmos, asset/preset drag-placement, dock layout, selection, and shortcuts.
 import { callSafe }              from '../../shared/plugin/callSafe.js';
 import { pluginTrack }           from '../../shared/plugin/pluginTrack.js';
+import { historyStackCreate }    from './lib/historyStack.js';
 import { panelDock }             from './lib/panelDock.js';
 import { placementSessionCreate } from './lib/placementSession.js';
 import { sectionList }           from './lib/sectionList.js';
 
-let tracker   = null;
-let dockCtrl  = null;
-let items     = [];
-let pieOpen   = false;
+let tracker        = null;
+let dockCtrl       = null;
+let historyStack   = null;
+let restoringHist  = false;
+let items          = [];
+let pieOpen        = false;
 
 const of = (kind) => (tracker?.entries() ?? []).filter(({ handle }) => handle.kind === kind);
 
@@ -70,6 +73,57 @@ export default {
 
     const placement = placementSessionCreate({ ctx, getSettings: () => get('placement') });
 
+    const captureSnapshot = () => {
+      const world = ctx.service.get('world');
+      const data  = world?.serialize?.();
+      if (!data) return null;
+      const hash = JSON.stringify(data);
+      return { scene: data, selection: [...items], hash };
+    };
+
+    const applySnapshot = async (snap) => {
+      if (!snap) return false;
+      const world = ctx.service.get('world');
+      if (!world?.loadSceneData) return false;
+      restoringHist = true;
+      try {
+        const ok = await world.loadSceneData(structuredClone(snap.scene), { id: world.sceneId() });
+        if (ok) {
+          const validSel = (snap.selection ?? []).filter((id) => Boolean(world.entity(id)));
+          selection.set(validSel);
+        }
+        return Boolean(ok);
+      } finally {
+        restoringHist = false;
+        ctx.emit('editor:historyChanged', { canUndo: historyStack?.canUndo() ?? false, canRedo: historyStack?.canRedo() ?? false });
+      }
+    };
+
+    const history = {
+      canUndo : () => historyStack?.canUndo() ?? false,
+      canRedo : () => historyStack?.canRedo() ?? false,
+      record() {
+        if (restoringHist || !historyStack) return false;
+        const snap = captureSnapshot();
+        const pushed = historyStack.push(snap);
+        if (pushed) ctx.emit('editor:historyChanged', { canUndo: historyStack.canUndo(), canRedo: historyStack.canRedo() });
+        return pushed;
+      },
+      reset() {
+        if (!historyStack) return;
+        historyStack.reset(captureSnapshot());
+        ctx.emit('editor:historyChanged', { canUndo: historyStack.canUndo(), canRedo: historyStack.canRedo() });
+      },
+      async undo() {
+        if (!historyStack?.canUndo()) return false;
+        return applySnapshot(historyStack.undo());
+      },
+      async redo() {
+        if (!historyStack?.canRedo()) return false;
+        return applySnapshot(historyStack.redo());
+      },
+    };
+
     ctx.settings.onChange((value, key) => {
       if (key === 'tool' && tracker) {
         tracker.sync().then(() => ctx.emit('editor:toolChanged', { tool: value }));
@@ -90,6 +144,7 @@ export default {
       hud,
       uniformScale,
       placement,
+      history,
       snapGridSize : () => get('snapGridSize'),
       sections     : (list = items) => sectionList(of('inspectorSection'), list, ctx.log),
       commands     : () => of('command').filter(({ value }) => typeof value?.run === 'function').map(({ handle }) => handle.file),
@@ -106,6 +161,8 @@ export default {
     const mount = document.querySelector(ctx.settings.get('mount'));
     if (!mount) throw new Error(`mount "${ctx.settings.get('mount')}" is not in the page`);
     const ed = ctx.service.require('editor');
+    historyStack = historyStackCreate({ maxEntries: ctx.settings.get('historyMaxEntries') });
+    ed.history.reset();
 
     const api = { selection: ed.selection };
     tracker = pluginTrack(ctx, ['tool', 'panel', 'inspectorSection', 'command'], {
@@ -136,7 +193,13 @@ export default {
       if (items.includes(id)) ed.selection.set(items.filter((x) => x !== id));
     });
     ctx.on('world:sceneLoaded', () => {
+      if (restoringHist) return;
       if (items.length) ed.selection.set([]);
+      ed.history.reset();
+    });
+    ctx.on('world:changed', ({ reason } = {}) => {
+      if (restoringHist || reason === 'load' || reason === 'new') return;
+      ed.history.record();
     });
 
     ctx.on('input:action', async ({ action, code }) => {
@@ -155,8 +218,12 @@ export default {
       if (action === 'scene.load')             { ed.run('loadScene'); return; }
       if (action === 'scene.save')             { ed.run('saveScene'); return; }
       if (action === 'scene.delete')           { ed.run('deleteSelection'); return; }
+      if (action === 'editor.undo')            { ed.run('undo'); return; }
+      if (action === 'editor.redo')            { ed.run('redo'); return; }
       if (action === 'editor.toggleHud')       { ed.run('toggleHud'); return; }
       if (action === 'editor.toggleContentBrowser') { ed.panel.toggle('contentBrowser'); return; }
+      if (action === 'editor.dropToGround')    { ed.run('dropToGround'); return; }
+      if (action === 'editor.captureScreenshot') { ed.run('captureScreenshot'); return; }
 
       if (action === 'tool.cancel') {
         if (ed.placement.active()) ed.placement.cancel();
@@ -200,8 +267,10 @@ export default {
   },
 
   deactivate() {
-    items   = [];
-    pieOpen = false;
+    items         = [];
+    pieOpen       = false;
+    restoringHist = false;
+    historyStack  = null;
     dockCtrl?.dispose();
     dockCtrl = null;
     tracker?.clear();

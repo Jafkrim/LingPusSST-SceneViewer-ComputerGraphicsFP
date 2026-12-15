@@ -5,7 +5,7 @@ export default {
     entity   : ['world.sceneLoad', 'world.spatial'],
     collider : ['world.spatial', 'environment'],
   },
-  inPlace        : ['world.sceneSerialize', 'world.viewportGuides', 'world.hdri', 'world.sky', 'world.lighting'],
+  inPlace        : ['world.sceneSerialize', 'world.viewportGuides', 'world.hdri', 'world.sky', 'world.lighting', 'world.fog'],
   kinds          : ['entity', 'collider', 'system', 'environment'],
   schemaVersion  : 1,
   defaultPack    : 'lingPusITS',

@@ -14,6 +14,7 @@ export default {
     'move.slow'             : ['AltLeft'],
     'move.jump'             : ['Space'],
     'move.crouch'           : ['CapsLock'],
+    'interaction.use'       : ['KeyE'],
 
     'camera.mode.walk'      : ['Digit1'],
     'camera.mode.surveyor'  : ['Digit2'],
@@ -56,8 +57,12 @@ export default {
     'scene.save'            : ['AltLeft+KeyS'],
     'scene.delete'          : ['Delete'],
 
+    'editor.undo'           : ['ControlLeft+KeyZ'],
+    'editor.redo'           : ['ControlLeft+ShiftLeft+KeyZ', 'ControlLeft+KeyY'],
     'editor.toggleHud'      : ['KeyH'],
     'editor.toggleContentBrowser': ['ControlLeft+Space'],
+    'editor.dropToGround'   : ['End'],
+    'editor.captureScreenshot': ['F12'],
     'editor.piePanels'      : ['Tab'],
     'editor.pieCamera'      : ['Backquote'],
 

@@ -7,6 +7,7 @@ import { pluginTrack }     from '../../shared/plugin/pluginTrack.js';
 import { batchPoolCreate } from './lib/batchPool.js';
 import { shadowFitCreate } from './lib/directionalShadowFit.js';
 import { syncLightTransform } from './lib/lightSync.js';
+import { applyMaterialOverrides } from './lib/materialOverride.js';
 import { solidSetCreate }  from './lib/solidSet.js';
 import { computeBottomOffsetY, findSurfaceSnapPoint } from './lib/surfaceSnap.js';
 import { transformApply }  from './lib/transformKeep.js';
@@ -138,6 +139,7 @@ export default {
       finalObj.userData.entityId = entity.id;
       transformApply(finalObj, entity.transform);
       if (finalObj.isLight) syncLightTransform(finalObj);
+      else if (entity.metadata?.material) applyMaterialOverrides(finalObj, entity.metadata.material);
 
       const container = (finalObj.isLight && store.roots?.lighting) ? store.roots.lighting : (store.roots?.entities ?? scene);
       container.add(finalObj);

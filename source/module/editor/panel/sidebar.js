@@ -1,8 +1,10 @@
 // Right sidebar dock panel: Scene Outliner Hierarchy tree + Inspector / Render tabbed properties.
 import { buttonCreate }   from '../../../ui-kit/widget/buttonCreate.js';
 import { checkboxCreate } from '../../../ui-kit/widget/checkboxCreate.js';
+import { dropdownCreate } from '../../../ui-kit/widget/dropdownCreate.js';
 import { readonlyCreate } from '../../../ui-kit/widget/readonlyCreate.js';
 import { sectionCreate }  from '../../../ui-kit/widget/sectionCreate.js';
+import { sliderCreate }   from '../../../ui-kit/widget/sliderCreate.js';
 import { tabsCreate }     from '../../../ui-kit/widget/tabsCreate.js';
 import { treeCreate }     from '../../../ui-kit/widget/treeCreate.js';
 import { numberClamp }    from '../../../shared/math/numberClamp.js';
@@ -137,6 +139,173 @@ export function activate(ctx) {
       const rebuildRenderTab = () => {
         renderBody.replaceChildren();
 
+        // Rendering Style & Tone Mapping section
+        const renderHandle = settings.handle('rendering');
+        const prHandle     = settings.handle('rendering.pr');
+        if (renderHandle || prHandle) {
+          const eRange = get('exposureRange');
+          const styleControls = [];
+          if (renderHandle) {
+            styleControls.push(dropdownCreate({
+              label    : 'Style',
+              value    : renderHandle.get('style'),
+              options  : get('styleOptions'),
+              onChange : (v) => renderHandle.set('style', v),
+            }));
+          }
+          if (prHandle) {
+            styleControls.push(
+              dropdownCreate({
+                label    : 'Tone Mapping',
+                value    : prHandle.get('toneMapping'),
+                options  : get('toneMappingOptions'),
+                onChange : (v) => prHandle.set('toneMapping', v),
+              }),
+              sliderCreate({
+                label    : 'Exposure',
+                value    : prHandle.get('exposure'),
+                min      : eRange.min,
+                max      : eRange.max,
+                step     : eRange.step,
+                onChange : (v) => prHandle.set('exposure', v),
+              })
+            );
+          }
+          styleControls.push(buttonCreate({
+            label   : 'Capture Clean PNG (F12)',
+            onClick : () => editor.run('captureScreenshot'),
+          }));
+          renderBody.append(sectionCreate({ title: 'Style & Tone Mapping', children: styleControls, open: true }));
+        }
+
+        // Time of Day & Fog section
+        const skyHandle = settings.handle('world.sky');
+        const fogHandle = settings.handle('world.fog');
+        if (skyHandle) {
+          const tRange = get('timeRange');
+          const aRange = get('azimuthRange');
+          const cRange = get('cycleSpeedRange');
+          const todControls = [
+            dropdownCreate({
+              label    : 'Sky Mode',
+              value    : skyHandle.get('mode'),
+              options  : get('skyModeOptions'),
+              onChange : (v) => skyHandle.set('mode', v),
+            }),
+            sliderCreate({
+              label    : 'Time (h)',
+              value    : skyHandle.get('timeHours'),
+              min      : tRange.min,
+              max      : tRange.max,
+              step     : tRange.step,
+              onChange : (v) => skyHandle.set('timeHours', v),
+            }),
+            sliderCreate({
+              label    : 'Azimuth',
+              value    : skyHandle.get('azimuthDeg'),
+              min      : aRange.min,
+              max      : aRange.max,
+              step     : aRange.step,
+              onChange : (v) => skyHandle.set('azimuthDeg', v),
+            }),
+            checkboxCreate({
+              label    : 'Auto Cycle',
+              value    : Boolean(skyHandle.get('cycleEnabled')),
+              onChange : (v) => skyHandle.set('cycleEnabled', Boolean(v)),
+            }),
+            sliderCreate({
+              label    : 'Cycle Speed',
+              value    : skyHandle.get('cycleSpeed'),
+              min      : cRange.min,
+              max      : cRange.max,
+              step     : cRange.step,
+              onChange : (v) => skyHandle.set('cycleSpeed', v),
+            }),
+          ];
+          if (fogHandle) {
+            const fRange = get('fogScaleRange');
+            todControls.push(
+              checkboxCreate({
+                label    : 'Distance Fog',
+                value    : Boolean(fogHandle.get('visible')),
+                onChange : (v) => world.setEnvironmentVisible('fog', Boolean(v)),
+              }),
+              sliderCreate({
+                label    : 'Fog Density',
+                value    : fogHandle.get('densityScale'),
+                min      : fRange.min,
+                max      : fRange.max,
+                step     : fRange.step,
+                onChange : (v) => fogHandle.set('densityScale', v),
+              })
+            );
+          }
+          renderBody.append(sectionCreate({ title: 'Time of Day & Fog', children: todControls, open: true }));
+        }
+
+        // Post-Processing section
+        const ppHandle = settings.handle('rendering.bloomGrade');
+        if (ppHandle) {
+          const bsRange = get('bloomStrengthRange');
+          const btRange = get('bloomThresholdRange');
+          const vRange  = get('vignetteRange');
+          const sRange  = get('saturationRange');
+          const ctRange = get('contrastRange');
+          const ppControls = [
+            checkboxCreate({
+              label    : 'Bloom',
+              value    : Boolean(ppHandle.get('bloomEnabled')),
+              onChange : (v) => ppHandle.set('bloomEnabled', Boolean(v)),
+            }),
+            sliderCreate({
+              label    : 'Bloom Strength',
+              value    : ppHandle.get('bloomStrength'),
+              min      : bsRange.min,
+              max      : bsRange.max,
+              step     : bsRange.step,
+              onChange : (v) => ppHandle.set('bloomStrength', v),
+            }),
+            sliderCreate({
+              label    : 'Bloom Threshold',
+              value    : ppHandle.get('bloomThreshold'),
+              min      : btRange.min,
+              max      : btRange.max,
+              step     : btRange.step,
+              onChange : (v) => ppHandle.set('bloomThreshold', v),
+            }),
+            checkboxCreate({
+              label    : 'Vignette',
+              value    : Boolean(ppHandle.get('vignetteEnabled')),
+              onChange : (v) => ppHandle.set('vignetteEnabled', Boolean(v)),
+            }),
+            sliderCreate({
+              label    : 'Vignette Strength',
+              value    : ppHandle.get('vignetteStrength'),
+              min      : vRange.min,
+              max      : vRange.max,
+              step     : vRange.step,
+              onChange : (v) => ppHandle.set('vignetteStrength', v),
+            }),
+            sliderCreate({
+              label    : 'Saturation',
+              value    : ppHandle.get('saturation'),
+              min      : sRange.min,
+              max      : sRange.max,
+              step     : sRange.step,
+              onChange : (v) => ppHandle.set('saturation', v),
+            }),
+            sliderCreate({
+              label    : 'Contrast',
+              value    : ppHandle.get('contrast'),
+              min      : ctRange.min,
+              max      : ctRange.max,
+              step     : ctRange.step,
+              onChange : (v) => ppHandle.set('contrast', v),
+            }),
+          ];
+          renderBody.append(sectionCreate({ title: 'Post-Processing', children: ppControls, open: false }));
+        }
+
         // Depth Buffer section
         const dState = rendering.depthState();
         const depthChild = checkboxCreate({
@@ -164,7 +333,7 @@ export function activate(ctx) {
           renderBody.append(sectionCreate({ title: 'Viewport Guides', children: guideControls, open: true }));
         }
 
-        // Scene Environment toggles (Sky, Lighting, Ground, Landmarks) + Clear HDRI
+        // Scene Environment toggles (Sky, Lighting, Fog, Ground, Landmarks) + Clear HDRI
         const envs = world.environments();
         if (envs.length > 0) {
           const envControls = envs.map((env) => checkboxCreate({

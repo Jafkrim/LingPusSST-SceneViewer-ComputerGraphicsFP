@@ -21,9 +21,11 @@ export function activate(ctx) {
         title     : 'Scene File Actions',
         buildBody : (close) => {
           const items = [
-            { label: 'New Scene',             shortcut: 'Alt+N', onClick: () => editor.run('newScene') },
-            { label: 'Load Local .scene.json', shortcut: 'Alt+O', onClick: () => editor.run('loadScene') },
-            { label: 'Save Scene',            shortcut: 'Alt+S', onClick: () => editor.run('saveScene') },
+            { label: 'New Scene',             shortcut: 'Alt+N',        onClick: () => editor.run('newScene') },
+            { label: 'Load Local .scene.json', shortcut: 'Alt+O',       onClick: () => editor.run('loadScene') },
+            { label: 'Save Scene',            shortcut: 'Alt+S',        onClick: () => editor.run('saveScene') },
+            { label: 'Undo',                  shortcut: 'Ctrl+Z',       onClick: () => editor.run('undo') },
+            { label: 'Redo',                  shortcut: 'Ctrl+Shift+Z', onClick: () => editor.run('redo') },
           ];
           return items.map((item) => {
             const btn = document.createElement('button');
