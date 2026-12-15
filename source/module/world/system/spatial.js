@@ -1,20 +1,52 @@
-// Makes the entities of the loaded scene solid. For each entity it picks a collider plugin (world/collider/<name>.js) and adds the result to api.store.solids.
-// The collider is chosen by, in this order: asset.collision of the entity (a collider name), the setting colliderByType (asset type -> collider name), colliderDefault.
-// An entity without geometry (a marker) simply has no solid. Runs after the scene load (index), and everything is removed again with the world.
+// Builds and incrementally updates BVH solids for every entity in store.entities.
 export const index = 10;
 
 export function activate(ctx, { store }) {
-  const byType   = ctx.settings.get('colliderByType');
-  const fallback = ctx.settings.get('colliderDefault');
+  const solidsByEntity = new Map();
 
-  for (const [id, { data, object }] of store.entities) {
-    const name = data.asset?.collision ?? byType[data.asset?.type] ?? fallback;
-    ctx.scope.add(store.solids.add(object, name, id));
+  const colliderNameOf = (data) => {
+    const byType   = ctx.settings.get('colliderByType');
+    const fallback = ctx.settings.get('colliderDefault');
+    return data.asset?.collision ?? byType[data.asset?.type] ?? fallback;
+  };
+
+  function syncEntity(id) {
+    const prev = solidsByEntity.get(id);
+    if (prev) { prev(); solidsByEntity.delete(id); }
+    const entry = store.entities.get(id);
+    if (!entry) return;
+    const remove = store.solids.add(entry.object, colliderNameOf(entry.data), id);
+    solidsByEntity.set(id, remove);
   }
 
-  const { solids, triangles } = store.solids.stats();
-  ctx.log.info(`${solids} solids, ${triangles} triangles`);
-  if (triangles > ctx.settings.get('triangleWarn')) {
-    ctx.log.warn(`${triangles} collision triangles is a lot: give heavy models asset.collision "bounds" or set colliderByType`);
+  function removeEntity(id) {
+    const prev = solidsByEntity.get(id);
+    if (prev) { prev(); solidsByEntity.delete(id); }
   }
+
+  function rebuildAll() {
+    for (const remove of solidsByEntity.values()) remove();
+    solidsByEntity.clear();
+    for (const id of store.entities.keys()) syncEntity(id);
+
+    const { solids, triangles } = store.solids.stats();
+    ctx.log.info(`${solids} solids, ${triangles} triangles`);
+    if (triangles > ctx.settings.get('triangleWarn')) {
+      ctx.log.warn(`${triangles} collision triangles is a lot: give heavy models asset.collision "bounds" or set colliderByType`);
+    }
+  }
+
+  rebuildAll();
+
+  ctx.on('world:entityAdded', ({ id } = {}) => { if (id) syncEntity(id); });
+  ctx.on('world:entityRemoved', ({ id } = {}) => { if (id) removeEntity(id); });
+  ctx.on('world:entityTransformed', ({ id, ids } = {}) => {
+    for (const item of (ids ?? (id ? [id] : []))) syncEntity(item);
+  });
+  ctx.on('world:sceneLoaded', rebuildAll);
+
+  ctx.scope.add(() => {
+    for (const remove of solidsByEntity.values()) remove();
+    solidsByEntity.clear();
+  });
 }

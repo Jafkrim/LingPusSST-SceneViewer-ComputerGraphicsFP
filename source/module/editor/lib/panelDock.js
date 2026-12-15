@@ -1,19 +1,72 @@
-import { nameHumanize } from '../../../shared/naming/nameHumanize.js';
-import { panelCreate }  from '../../../ui-kit/widget/panelCreate.js';
+import { nameHumanize }     from '../../../shared/naming/nameHumanize.js';
+import { dockLayoutCreate } from '../../../ui-kit/widget/dockLayoutCreate.js';
+import { panelCreate }      from '../../../ui-kit/widget/panelCreate.js';
 
-// Builds one ui-kit panel for each panel plugin that is on show and puts them in the mount, in plugin order.
-// A panel returns { title, build() }; title defaults to the file name in words. A panel whose build throws is logged and left out.
-// Returns the elements, by file name.
-export function panelDock(mount, entries, log) {
-  const built = new Map();
+// Mounts editor panel plugins into their configured dock slot (top | right | bottom | overlay).
+export function panelDock(mount, entries, log, options = {}) {
+  const dock = dockLayoutCreate({
+    sidebarWidthPx         : options.sidebarWidthPx ?? 300,
+    contentBrowserHeightPx : options.contentBrowserHeightPx ?? 270,
+    onResizeSidebar        : options.onResizeSidebar,
+    onResizeBottom         : options.onResizeBottom,
+  });
+
+  mount.classList.add('lp-dock-host');
+  mount.replaceChildren(dock.root);
+
+  const elements  = new Map(); // id -> { el, slot }
+  const visible   = { ...(options.panelsVisible ?? {}) };
+  let hudHidden   = Boolean(options.hudHidden);
+
+  const slotForPanel = {
+    toolbar        : 'top',
+    sidebar        : 'right',
+    contentBrowser : 'bottom',
+    stats          : 'overlay',
+    viewportGizmo  : 'overlay',
+  };
 
   for (const { handle, value } of entries) {
     try {
-      built.set(handle.file, panelCreate({ title: value.title ?? nameHumanize(handle.file), children: [value.build()] }));
+      const slot = value?.slot ?? slotForPanel[handle.file] ?? 'overlay';
+      const content = typeof value?.build === 'function' ? value.build() : value;
+      const el = slot === 'overlay' || value?.rawElement
+        ? content
+        : (value?.slot ? content : panelCreate({ title: value.title ?? nameHumanize(handle.file), children: [content] }));
+      elements.set(handle.file, { el, slot });
+      dock.mount(slot, el);
     } catch (error) {
       log.error(`panel "${handle.file}" build failed: ${error.message}`);
     }
   }
-  mount.replaceChildren(...built.values());
-  return built;
+
+  function applyVisibility() {
+    dock.setHudHidden(hudHidden);
+    for (const [id, { el, slot }] of elements) {
+      const shown = visible[id] !== false;
+      el.style.display = shown ? '' : 'none';
+      if (slot !== 'overlay') dock.setSlotVisible(slot, shown);
+    }
+    dock.syncVars();
+  }
+  applyVisibility();
+
+  return {
+    dock,
+    elements,
+    setPanelVisible(id, next) {
+      visible[id] = Boolean(next);
+      applyVisibility();
+    },
+    isPanelVisible : (id) => visible[id] !== false,
+    setHudHidden(next) {
+      hudHidden = Boolean(next);
+      applyVisibility();
+    },
+    isHudHidden : () => hudHidden,
+    dispose() {
+      mount.classList.remove('lp-dock-host');
+      dock.dispose();
+    },
+  };
 }

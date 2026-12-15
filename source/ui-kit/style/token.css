@@ -1,22 +1,73 @@
 /* Default values of the token contract (tokenContract.js). The theme module overrides them at runtime. */
 :root {
-  --lp-color-background : #14161a;
-  --lp-color-surface    : #1f232a;
-  --lp-color-text       : #e6e8eb;
-  --lp-color-text-muted : #9aa3ad;
-  --lp-color-accent     : #4772b3;
-  --lp-color-accent-text: #ffffff;
-  --lp-color-border     : #333a44;
-  --lp-font-family      : system-ui, sans-serif;
-  --lp-font-size        : 15px;
-  --lp-space-unit       : 8px;
-  --lp-radius           : 6px;
-  /* layout tokens: sizes of the shared widgets. Every one is a length, so a theme or a saved setting can change it. */
-  --lp-panel-narrow     : calc(var(--lp-space-unit) * 40);
-  --lp-panel-normal     : calc(var(--lp-space-unit) * 60);
-  --lp-panel-wide       : calc(var(--lp-space-unit) * 136);   /* room for four cards in a row */
-  --lp-panel-margin     : calc(var(--lp-space-unit) * 4);
-  --lp-card-width       : calc(var(--lp-space-unit) * 30);
-  --lp-ui-scale         : 1;   /* written by the theme module: the layers of the page are scaled by it, see app/style.css */
-  --lp-scrollbar-size   : calc(var(--lp-space-unit) * 1);
+  --lp-color-background      : #14161a;
+  --lp-color-surface         : #1f232a;
+  --lp-color-panel-header    : #232323;
+  --lp-color-input           : #2c313b;
+  --lp-color-hover           : #373d49;
+  --lp-color-overlay         : #0000008c;
+  --lp-color-modal-backdrop  : #000000ad;
+  --lp-color-text            : #e6e8eb;
+  --lp-color-text-secondary  : #b3bac4;
+  --lp-color-text-muted      : #9aa3ad;
+  --lp-color-accent          : #4772b3;
+  --lp-color-accent-hover    : #5680c2;
+  --lp-color-accent-text     : #ffffff;
+  --lp-color-border          : #333a44;
+  --lp-color-border-subtle   : #181a1f;
+  --lp-status-warning        : #d9822b;
+  --lp-status-danger         : #e04f5f;
+
+  --lp-axis-x                : #ff0000;
+  --lp-axis-y                : #00ff00;
+  --lp-axis-z                : #0000ff;
+  --lp-viewmode-collision    : #2ec4d6;
+  --lp-viewport-grid-minor   : #525252cc;
+  --lp-viewport-grid-major   : #7a7a7acc;
+  --lp-viewport-axis-x       : #ff0000cc;
+  --lp-viewport-axis-y       : #00ff00cc;
+  --lp-viewport-axis-z       : #0000ffcc;
+
+  --lp-cb-cat-folder         : #d99b26;
+  --lp-cb-cat-scene          : #f97316;
+  --lp-cb-cat-prefab         : #ec4899;
+  --lp-cb-cat-exr            : #a855f7;
+  --lp-cb-cat-hdr            : #10b981;
+  --lp-cb-cat-glb            : #3b82f6;
+  --lp-cb-cat-gltf           : #06b6d4;
+  --lp-cb-cat-binary         : #64748b;
+  --lp-cb-cat-texture        : #ef4444;
+
+  --lp-scrollbar-track       : #1b1e24;
+  --lp-scrollbar-thumb       : #3b424e;
+  --lp-scrollbar-thumb-hover : #555f70;
+  --lp-check-bg              : #2c313b;
+  --lp-check-border          : #525a68;
+  --lp-check-active-bg       : #4772b3;
+  --lp-check-mark            : #ffffff;
+  --lp-toggle-track          : #3b424e;
+  --lp-toggle-track-active   : #4772b3;
+  --lp-toggle-thumb          : #e6e8eb;
+  --lp-selection-outline     : #ff8000;
+  --lp-selection-outline-width: 3.0;
+
+  --lp-font-family           : system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --lp-font-mono             : ui-monospace, 'Cascadia Code', Consolas, monospace;
+  --lp-font-size             : 15px;
+  --lp-space-unit            : 8px;
+  --lp-radius                : 6px;
+  --lp-radius-sm             : 3px;
+  --lp-radius-md             : 4px;
+
+  /* layout tokens: sizes of the shared widgets and editor dock */
+  --lp-panel-narrow          : calc(var(--lp-space-unit) * 40);
+  --lp-panel-normal          : calc(var(--lp-space-unit) * 60);
+  --lp-panel-wide            : calc(var(--lp-space-unit) * 136);
+  --lp-panel-margin          : calc(var(--lp-space-unit) * 4);
+  --lp-card-width            : calc(var(--lp-space-unit) * 30);
+  --lp-ui-scale              : 1;
+  --lp-scrollbar-size        : calc(var(--lp-space-unit) * 1);
+  --lp-toolbar-height        : 32px;
+  --lp-editor-width          : 300px;
+  --lp-content-browser-height: 270px;
 }

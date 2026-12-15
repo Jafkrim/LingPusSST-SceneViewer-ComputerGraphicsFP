@@ -6,10 +6,16 @@ const box    = new Box3();
 const size   = new Vector3();
 const center = new Vector3();
 
-export const activate = (ctx) => ({
+export const activate = (ctx, { store }) => ({
   shapes(object) {
     object.updateWorldMatrix(true, true);
-    box.setFromObject(object);
+    if (object.userData?.isBatchedProxy && store?.batchPool) {
+      const local = store.batchPool.getProxyLocalBounds(object.userData.entityId);
+      if (!local || local.isEmpty()) return [];
+      box.copy(local).applyMatrix4(object.matrixWorld);
+    } else {
+      box.setFromObject(object);
+    }
     if (box.isEmpty()) return [];
 
     const margin = ctx.settings.get('margin');

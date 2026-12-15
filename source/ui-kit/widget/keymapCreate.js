@@ -1,12 +1,12 @@
 import '../style/widget.css';
 import { fieldBuild } from '../lib/fieldBuild.js';
 
-// Field widget: a map action -> key codes (KeyboardEvent.code, for example KeyW). One text field per action, codes separated by commas.
-// A text that is not a list of codes (letters and digits only) is put back. An empty list unbinds the action.
+// Field widget: a map action -> key/mouse chord strings (e.g. 'KeyW', 'AltLeft+KeyN', 'ShiftLeft+Mouse0').
+// Accepts either plain codes or '+'-joined modifier chords; empty list unbinds the action.
 // ui: { type: 'keymap', label }
 export const fieldType = 'keymap';
 
-const CODE = /^[A-Za-z0-9]+$/;
+const CODE = /^[A-Za-z0-9]+(?:\+[A-Za-z0-9]+)*$/;
 
 export function keymapCreate({ label, value, onChange }) {
   let current = { ...value };
