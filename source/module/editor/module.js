@@ -217,6 +217,7 @@ export default {
       if (action === 'scene.new')              { ed.run('newScene'); return; }
       if (action === 'scene.load')             { ed.run('loadScene'); return; }
       if (action === 'scene.save')             { ed.run('saveScene'); return; }
+      if (action === 'scene.saveAs')           { ed.run('saveScene', { dialog: true }); return; }
       if (action === 'scene.delete')           { ed.run('deleteSelection'); return; }
       if (action === 'editor.undo')            { ed.run('undo'); return; }
       if (action === 'editor.redo')            { ed.run('redo'); return; }

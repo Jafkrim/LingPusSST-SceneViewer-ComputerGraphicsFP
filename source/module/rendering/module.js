@@ -196,7 +196,7 @@ export default {
     const api = makeApi(ctx);
     styleTracker = pluginTrack(ctx, 'style',       { api, pick: (h) => h.file === ctx.settings.get('style') });
     viewTracker  = pluginTrack(ctx, 'viewMode',    { api, pick: (h) => h.file === ctx.settings.get('viewMode') });
-    postTracker  = pluginTrack(ctx, 'postProcess', { api });
+    postTracker  = pluginTrack(ctx, 'postProcess', { api, pick: (h) => h.file !== 'bloomGrade' }); // TEST: bloomGrade disabled
 
     await styleTracker.start();
     await viewTracker.start(() => ctx.emit('rendering:viewModeChanged', { id: ctx.settings.get('viewMode') }));

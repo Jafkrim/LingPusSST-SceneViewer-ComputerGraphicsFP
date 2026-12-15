@@ -8,7 +8,7 @@ Path rule: `content/<source>/<pack>/<folder>/...`
 
 | Source | Tracked in git | App access |
 | :--- | :--- | :--- |
-| `engineContent` | Yes | Read-only |
+| `engineContent` | Yes | Writable in the dev server (`writable` in its source settings). The dev team saves shared scenes here and commits them. Set `writable` to `false` for a release. |
 | `userContent` | No (git-ignored) | Writable. Scenes saved from the editor land here. |
 
 A pack contains these folders:
@@ -60,7 +60,7 @@ File name: `*.scene.json`.
 | :--- | :--- |
 | `version` | Must equal `schemaVersion` (world setting) |
 | `entities[].category` | The category `playerStart` (setting `spawnCategory`) marks the spawn point |
-| `entities[].asset.type` | Name of a `world/entity` plugin (`box`, `shape`, `light`, `model`, `prefab`) |
+| `entities[].asset.type` | Name of a `world/entity` plugin (`light`, `model`, `prefab`) |
 
 If a scene needs a new asset type, add the `world/entity` plugin first, and a `collider` plugin if the default is not right. See [Extending the Engine](extendingEngine.md).
 
@@ -71,4 +71,4 @@ If a scene needs a new asset type, add the `world/entity` plugin first, and a `c
 
 ## Writing From the Editor
 
-Editor saves go through `PUT /content-write/<source>/<pack>/<scene name>.scene.json` in the dev server. Name and size limits are in [Vite Tooling](viteTooling.md#guards).
+The Save dialog lists every pack of a writable source (the source `label` and `notice` are shown). Save writes the open scene in place, Save As asks for pack and name and confirms an overwrite. A scene name allows letters, digits, `_` and `-`, with `/` for folders. Editor saves go through `PUT /content-write/<source>/<pack>/<scene name>.scene.json` in the dev server. Name and size limits are in [Vite Tooling](viteTooling.md#guards).

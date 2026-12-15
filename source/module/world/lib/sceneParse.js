@@ -30,11 +30,6 @@ export function sceneParse(json, { version }) {
         lightType : entity.metadata.presetType ?? 'point',
         ...(isPlain(entity.light) ? entity.light : {}),
       };
-    } else if (asset === undefined && entity.metadata?.presetCategory === 'BasicShape') {
-      asset = {
-        type  : 'shape',
-        shape : entity.metadata.presetType ?? 'cube',
-      };
     }
 
     if (asset !== undefined && (!isPlain(asset) || typeof asset.type !== 'string')) {

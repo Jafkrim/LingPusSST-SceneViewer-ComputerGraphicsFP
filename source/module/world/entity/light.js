@@ -28,6 +28,14 @@ export const activate = (ctx, { scene, store }) => ({
   defaultPosition() {
     return ctx.settings.get('clickSpawnPosition') ?? [0, 0, 0];
   },
+  preset(presetType) {
+    if (!(ctx.settings.get('catalog') ?? []).some((item) => item.id === presetType)) return null;
+    return {
+      asset    : { type: 'light', lightType: presetType },
+      category : ctx.settings.get('category'),
+      metadata : { presetCategory: ctx.settings.get('presetCategory'), presetType },
+    };
+  },
   build(entity) {
     const asset     = entity.asset ?? {};
     const kind      = asset.lightType ?? 'point';

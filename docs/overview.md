@@ -6,7 +6,7 @@ Scope, capabilities, technology stack, and design rules of LingPusSST Scene View
 
 A Three.js scene player and editor built on a modular, plugin-style engine. The first content pack is Lingkar Perpustakaan ITS Surabaya.
 
-- Loads a scene file (`*.scene.json`) from a content pack: `engineContent` (read-only) or `userContent` (writable).
+- Loads a scene file (`*.scene.json`) from a content pack: `engineContent` (shared, tracked in git) or `userContent` (local, git-ignored). Both are writable from the editor in the dev server.
 - Everything visible or tunable is a **module** or a **plugin**, found by folder scanning.
 - Every default value lives in a settings file. The engine has no hardcoded content.
 
@@ -28,7 +28,7 @@ A Three.js scene player and editor built on a modular, plugin-style engine. The 
 | Cameras | `surveyor` (orbit, pan, zoom), `drone` (free fly), hybrid `walk` |
 | Projection | Perspective and orthographic toggle |
 | View modes | `lit`, `unlit`, `wireframe`, `lighting`, `reflection`, `collision`, plus a live Reversed-Z toggle |
-| Persistence | Save to `content/userContent/` packs (`content-write`) or download a local `.scene.json` |
+| Persistence | Save to a writable content pack (`content-write`) or download a local `.scene.json` |
 
 Default key bindings are defined in the input and editor settings files. See [Configuration](configuration.md).
 

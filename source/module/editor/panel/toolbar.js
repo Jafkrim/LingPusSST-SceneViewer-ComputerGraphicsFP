@@ -1,4 +1,5 @@
-// Top viewport toolbar: File, Camera, Controller, ViewMode, Gizmos, Space toggle, Add Light/Shape (click or drag), Settings, Play.
+// Top viewport toolbar: File, Camera, Controller, ViewMode, Gizmos, Space toggle, preset menus (click or drag), Settings, Play.
+// The File menu and the preset menus are lists in the toolbar settings.
 import { scrubNumberCreate } from '../../../ui-kit/widget/scrubNumberCreate.js';
 import { toolbarCreate }     from '../../../ui-kit/widget/toolbarCreate.js';
 
@@ -20,13 +21,7 @@ export function activate(ctx) {
         label     : 'File',
         title     : 'Scene File Actions',
         buildBody : (close) => {
-          const items = [
-            { label: 'New Scene',             shortcut: 'Alt+N',        onClick: () => editor.run('newScene') },
-            { label: 'Load Local .scene.json', shortcut: 'Alt+O',       onClick: () => editor.run('loadScene') },
-            { label: 'Save Scene',            shortcut: 'Alt+S',        onClick: () => editor.run('saveScene') },
-            { label: 'Undo',                  shortcut: 'Ctrl+Z',       onClick: () => editor.run('undo') },
-            { label: 'Redo',                  shortcut: 'Ctrl+Shift+Z', onClick: () => editor.run('redo') },
-          ];
+          const items = ctx.settings.get('fileMenu').map((entry) => ({ ...entry, onClick: () => editor.run(entry.command, entry.params ?? {}) }));
           return items.map((item) => {
             const btn = document.createElement('button');
             btn.type = 'button';
@@ -154,7 +149,7 @@ export function activate(ctx) {
       });
       spaceBtn.classList.toggle('is-active', editor.space.get() === 'local');
 
-      // 7. Add Light / Add Shape preset menus (right side, click -> [0,0,0] or drag -> viewport place)
+      // 7. Preset menus from settings.presetMenus (right side, click -> spawn point or drag -> viewport place)
       const addPresetMenu = (kind, label, title) => tb.addDropdown({
         label,
         title,
@@ -199,8 +194,7 @@ export function activate(ctx) {
         }),
       });
 
-      addPresetMenu('light', '+ Light', 'Add Light (Click to spawn at origin or Drag to place)');
-      addPresetMenu('shape', '+ Shape', 'Add Shape (Click to spawn at origin or Drag to place)');
+      for (const menu of ctx.settings.get('presetMenus')) addPresetMenu(menu.kind, menu.label, menu.title);
 
       tb.addButton({
         label      : 'Settings',

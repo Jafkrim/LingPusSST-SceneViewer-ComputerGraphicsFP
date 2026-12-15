@@ -1,42 +1,126 @@
 {
   "version": 1,
-  "name": "Sandbox",
+  "name": "lingpus-2026",
   "entities": [
-    { "id": "start",  "name": "PlayerStart", "category": "playerStart", "transform": { "position": [0, 0, 6], "rotation": [0, 0, 0] }, "metadata": {} },
     {
-      "id": "crate1",
-      "name": "Crate",
-      "category": "prop",
-      "asset": { "type": "box", "size": [1, 1, 1], "color": "#b5651d" },
-      "transform": { "position": [0, 0.5, 0] },
+      "id": "light_5a3a1676",
+      "name": "SpotLight",
+      "category": "light",
+      "asset": {
+        "type": "light",
+        "lightType": "spot",
+        "color": "#ffffff",
+        "intensity": 25,
+        "castShadow": true,
+        "distance": 30,
+        "decay": 2,
+        "angle": 0.5235987755982988,
+        "penumbra": 0.35
+      },
+      "transform": {
+        "position": [
+          -6.9393,
+          2.8637,
+          1.5299
+        ],
+        "rotation": [
+          -60.375,
+          -40.125,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
       "metadata": {
-        "interaction": {
-          "action": "info",
-          "prompt": "Inspect Crate",
-          "params": {
-            "title": "LingPusSST Sandbox Crate",
-            "subtitle": "Interactive Prop",
-            "body": "Welcome to LingPusSST's Scene Viewer. Aim at interactive objects and press E to inspect landmarks, toggle lights, or teleport between viewpoints."
-          }
-        }
+        "presetCategory": "BasicLight",
+        "presetType": "spot"
       }
     },
     {
-      "id": "crate2",
-      "name": "Tall box",
-      "category": "prop",
-      "asset": { "type": "box", "size": [1, 3, 1], "color": "#4f81bd" },
-      "transform": { "position": [4, 1.5, -2], "rotation": [0, 30, 0] },
+      "id": "start",
+      "name": "PlayerStart",
+      "category": "playerStart",
+      "transform": {
+        "position": [
+          0,
+          1.6089,
+          6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "metadata": {}
+    },
+    {
+      "id": "shape_87b870c8",
+      "name": "Sphere",
+      "category": "shape",
+      "asset": {
+        "type": "shape",
+        "shape": "sphere"
+      },
+      "transform": {
+        "position": [
+          -5.9891,
+          1.3597,
+          0.6357
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
       "metadata": {
-        "interaction": {
-          "action": "teleport",
-          "prompt": "Teleport to Slab",
-          "params": {
-            "targetId": "slab"
-          }
-        }
+        "presetCategory": "BasicShape",
+        "presetType": "sphere"
       }
     },
-    { "id": "slab",   "name": "Slab",        "category": "prop", "asset": { "type": "box", "size": [4, 0.4, 2] }, "transform": { "position": [-4, 0.2, -3] }, "metadata": {} }
+    {
+      "id": "shape_09a92968",
+      "name": "Plane",
+      "category": "shape",
+      "asset": {
+        "type": "shape",
+        "shape": "plane"
+      },
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          100,
+          100,
+          100
+        ]
+      },
+      "metadata": {
+        "presetCategory": "BasicShape",
+        "presetType": "plane"
+      }
+    }
   ]
 }

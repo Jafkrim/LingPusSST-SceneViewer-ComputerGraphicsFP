@@ -51,7 +51,7 @@ Provided by `app/main.js`: `content-manifest`, `content-watch`, `content-write`.
 | Kernel | `mode:changed`, `settings:changed`, `module:failed`, `module:progress`, `bus:error`, `app:flush` |
 | `theme` | `theme:applied` |
 | `input` | `input:click`, `input:lockChanged`, `input:action`, `input:actionUp`, `input:wheel`, `input:pinch`, `input:pointerDown`, `input:pointerMove`, `input:pointerUp` |
-| `world` | `world:sceneLoaded`, `world:entityAdded`, `world:entityRemoved`, `world:transformUpdated`, `world:entityTransformed`, `world:environmentChanged`, `world:hdriChanged`, `world:timeOfDayChanged`, `world:setTimeOfDay`, `world:changed` |
+| `world` | `world:sceneLoaded`, `world:sceneIdChanged`, `world:entityAdded`, `world:entityRemoved`, `world:transformUpdated`, `world:entityTransformed`, `world:environmentChanged`, `world:hdriChanged`, `world:timeOfDayChanged`, `world:setTimeOfDay`, `world:changed` |
 | `camera` | `camera:modeChanged`, `camera:activeCameraChanged`, `camera:lensChanged` |
 | `rendering` | `rendering:resized`, `rendering:viewModeChanged`, `rendering:reversedZChanged` |
 | `interaction` | `interaction:focusChanged`, `interaction:ran` |

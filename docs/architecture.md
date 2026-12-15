@@ -63,7 +63,7 @@ Allowed transitions (`coreSettings.js`, `modeSwitch.transitions`):
 Only modules that run in `menu` are active: `input`, `content`, `theme`, `popup`, `menu`.
 
 - `main` screen: Open, Settings, Exit.
-- Open leads to the `scenes` screen: one card per scene from `contentScan`, grouped as Engine Content (read-only) and User Content (writable).
+- Open leads to the `scenes` screen: one card per scene from `contentScan`, grouped by content source (Engine Content and User Content).
 - Settings is generated from the `ui` exports of all settings files. A new setting appears with no screen edit.
 
 ### Playing
@@ -72,9 +72,9 @@ Choosing a scene requests mode `playing` with scene id `<pack id>:<scene name>` 
 
 1. `world` loads the scene:
    1. `sceneLoad` reads the file.
-   2. `entity` plugins (`box`, `shape`, `light`, `model` with Draco, Meshopt, and `BatchedMesh`, `prefab`) build objects into the `WorldEntities` and `LightingRig` containers.
+   2. `entity` plugins (`light`, `model` with Draco, Meshopt, and `BatchedMesh`, `prefab`) build objects into the `WorldEntities` and `LightingRig` containers.
    3. `spatial` builds a solid set (BVH). One `collider` plugin (`mesh`, `bounds`, `none`) serves each object and is kept in sync incrementally.
-   4. `environment` plugins (`sky`, `lighting`, `ground`, `landmarks`, `hdri`) are added.
+   4. `environment` plugins (`sky`, `lighting`, `fog`, `hdri`, `viewportGuides`) are added.
 2. `camera` runs hybrid `walk` mode from the `playerStart` entity: capsule, gravity, jump, step-up, slopes, inertial acceleration and deceleration, `turnAroundBoost`, toggled `crouch`, gait head bob, and landing spring.
 3. `rendering` draws with the `pr` style and the active `viewMode` (`lit` by default, with live Reversed-Z when supported).
 4. `input` holds the pointer lock.
@@ -98,7 +98,7 @@ Open editor requests `editing`. This activates:
 | Overlays | `selectionOutline`, `transformGizmo` |
 | Camera switching | `walk`, `surveyor`, `drone`, projection toggle, camera preset pie menu, panel and settings pie menu |
 | View modes | `lit`, `unlit`, `wireframe`, `lighting`, `reflection`, `collision` |
-| Scene commands | Save, load, new scene |
+| Scene commands | New scene (seeded from settings), load (scene list or local file), save (quick save over the open scene, Save As with pack list and overwrite check, download) |
 
 The key bound to `app.play` returns to `playing`. Default key assignments are in `source/config/module/input/` and `source/config/module/editor/`.
 

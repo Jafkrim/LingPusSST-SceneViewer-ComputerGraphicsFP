@@ -127,6 +127,7 @@ export default {
 
       const type    = entity.asset?.type ?? null;
       const builder = type ? store.builder(type) : null;
+      if (type && !builder) ctx.log.warn(`entity "${entity.id}": no entity plugin "${type}", it is placed as an empty group`);
       const object  = await builder?.build(entity);
       if (!isTokenValid()) {
         if (object?.userData?.isBatchedProxy) batchPool?.removeProxy(entity.id);
@@ -183,7 +184,15 @@ export default {
       scene,
       sceneId          : () => store.info.id,
       sceneName        : () => store.info.name,
+      setSceneId(id) {
+        const next = id ? String(id) : null;
+        if (store.info.id === next) return false;
+        store.info.id = next;
+        ctx.emit('world:sceneIdChanged', { id: next });
+        return true;
+      },
       defaultSceneName : () => store.defaultSceneName,
+      spawnCategory    : () => store.spawnCategory,
       currentHdri      : () => store.info.hdri,
       roots            : () => store.roots,
       batchPool        : () => batchPool,
@@ -234,21 +243,24 @@ export default {
         });
       },
 
+      // A preset is described by its builder: builder.preset(presetType) -> { asset, category, metadata } | null.
       async spawnPreset(kind, presetType, { label, position, rotation, scale } = {}) {
         const builder = store.builder(kind);
-        const base    = String(label || presetType || kind).replace(/\s+/g, '');
-        const unique  = nameUnique(base, takenNames());
-        const defPos  = position ?? builder?.defaultPosition?.() ?? [0, 0, 0];
-        const asset   = kind === 'light'
-          ? { type: 'light', lightType: presetType }
-          : { type: 'shape', shape: presetType };
+        const spec    = typeof builder?.preset === 'function' ? builder.preset(presetType) : null;
+        if (!spec) {
+          ctx.log.warn(`no preset "${presetType}" in the entity plugin "${kind}"`);
+          return null;
+        }
+        const base   = String(label || presetType || kind).replace(/\s+/g, '');
+        const unique = nameUnique(base, takenNames());
+        const defPos = position ?? builder.defaultPosition?.() ?? [0, 0, 0];
         return spawnEntity({
           id        : makeEntityId(kind),
           name      : unique,
-          category  : kind === 'light' ? 'light' : 'prop',
-          asset,
+          category  : spec.category ?? '',
+          asset     : spec.asset,
           transform : { position: [...defPos], rotation: rotation ?? [0, 0, 0], scale: scale ?? [1, 1, 1] },
-          metadata  : { presetCategory: kind === 'light' ? 'BasicLight' : 'BasicShape', presetType },
+          metadata  : spec.metadata ?? {},
         });
       },
 

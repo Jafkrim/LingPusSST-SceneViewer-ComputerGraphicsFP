@@ -574,3 +574,6 @@
   line-height: 1.5;
   white-space: pre-wrap;
 }
+
+/* slider's typeable number box */
+.lp-field__number { width: calc(var(--lp-space-unit) * 10); box-sizing: border-box; padding: 2px 4px; text-align: right; font-family: var(--lp-font-mono); }

@@ -1,4 +1,5 @@
 // Modal confirmation and optional form dialog item. Resolves { confirmed, secondary, values }.
+// params.fields: [{ id, label, value, placeholder }] text boxes, or [{ id, label, value, options: [{ value, label }] }] drop-down lists.
 import { buttonCreate } from '../../../ui-kit/widget/buttonCreate.js';
 import { panelCreate }  from '../../../ui-kit/widget/panelCreate.js';
 
@@ -28,11 +29,25 @@ export function activate(ctx) {
         const lbl = document.createElement('span');
         lbl.className = 'lp-field__label';
         lbl.textContent = f.label;
-        const inp = document.createElement('input');
-        inp.type = 'text';
-        inp.className = 'lp-input';
-        inp.value = f.value ?? '';
-        if (f.placeholder) inp.placeholder = f.placeholder;
+        // a field with "options" ([{ value, label }]) is a drop-down list, any other field is a text box
+        let inp;
+        if (Array.isArray(f.options)) {
+          inp = document.createElement('select');
+          inp.className = 'lp-input';
+          for (const option of f.options) {
+            const el = document.createElement('option');
+            el.value       = option.value;
+            el.textContent = option.label ?? option.value;
+            inp.append(el);
+          }
+          inp.value = f.value ?? f.options[0]?.value ?? '';
+        } else {
+          inp = document.createElement('input');
+          inp.type = 'text';
+          inp.className = 'lp-input';
+          inp.value = f.value ?? '';
+          if (f.placeholder) inp.placeholder = f.placeholder;
+        }
         row.append(lbl, inp);
         children.push(row);
         fieldInputs.set(f.id, inp);

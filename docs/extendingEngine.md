@@ -21,10 +21,10 @@ The design follows the graphics pipeline: fixed stages are provided by the engin
 | :--- | :--- | :--- |
 | Camera mode (walk, fly, drone) | `module/camera/mode/` | plugin + settings |
 | Input device | `module/input/device/` | plugin + settings |
-| Asset type builder (`box`, `shape`, `light`, `model`, `prefab`) | `module/world/entity/` | plugin + settings |
+| Asset type builder (`light`, `model`, `prefab`) | `module/world/entity/` | plugin + settings |
 | Collider kind (`mesh`, `bounds`, `none`) | `module/world/collider/` | plugin + settings |
 | World system (`sceneLoad`, `sceneSerialize`, `spatial`) | `module/world/system/` | plugin + settings |
-| Environment feature (`sky`, `lighting`, `ground`, `landmarks`, `hdri`, `viewportGuides`) | `module/world/environment/` | plugin + settings |
+| Environment feature (`sky`, `lighting`, `fog`, `hdri`, `viewportGuides`) | `module/world/environment/` | plugin + settings |
 | Rendering style (`pr` now, toon later) | `module/rendering/style/` | plugin + settings |
 | Viewport view mode (`lit`, `unlit`, `wireframe`, `lighting`, `reflection`, `collision`) | `module/rendering/viewMode/` | plugin + settings |
 | Screen effect over the frame (`bloomGrade`, `selectionOutline`, `transformGizmo`) | `module/rendering/postProcess/` | plugin + settings |

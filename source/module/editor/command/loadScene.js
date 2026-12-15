@@ -51,6 +51,31 @@ export function activate(ctx, api) {
         }
       }
 
+      const popup  = ctx.service.get('popup');
+      const scenes = content.scenes();
+      if (popup && scenes.length) {
+        const sources = new Map(content.sources().map((item) => [item.id, item.label]));
+        const open    = world.sceneId();
+        const res = await popup.open('confirm', {
+          title          : ctx.settings.get('title'),
+          confirmLabel   : ctx.settings.get('loadLabel'),
+          secondaryLabel : ctx.settings.get('localLabel'),
+          fields : [{
+            id      : 'scene',
+            label   : ctx.settings.get('pickLabel'),
+            value   : scenes.some((item) => item.id === open) ? open : scenes[0].id,
+            options : scenes.map((item) => ({ value: item.id, label: `${item.pack} / ${item.name} (${sources.get(item.source) ?? item.source})` })),
+          }],
+        });
+        if (!res?.value?.confirmed && !res?.value?.secondary) return { cancelled: true };
+        if (res.value.confirmed) {
+          const sceneId = res.value.values?.scene;
+          api.selection.set([]);
+          const ok = await world.loadScene(sceneId);
+          return { loaded: ok, sceneId };
+        }
+      }
+
       try {
         const picked = await pickLocalJsonFile(ctx.settings.get('extension'));
         if (!picked) return { cancelled: true };

@@ -10,7 +10,7 @@ const warned = new Set();
 
 const sources = () => (tracker?.entries() ?? [])
   .filter(({ value }) => !sourceCheck(value))
-  .map(({ handle, value }) => ({ id: handle.file, root: value.root, writable: value.writable }));
+  .map(({ handle, value }) => ({ id: handle.file, root: value.root, writable: value.writable, label: value.label || handle.file, notice: value.notice ?? '' }));
 
 export default {
   init(ctx) {
@@ -36,7 +36,7 @@ export default {
       tree         : () => catalog().tree,
       directory    : (logicalPath) => catalog().node(logicalPath),
       asset        : (logicalPath) => catalog().asset(logicalPath),
-      async saveScene({ source = 'user', pack, name, data, createOnly = false }) {
+      async saveScene({ source, pack, name, data, createOnly = false }) {
         const write = ctx.service.get(ctx.settings.get('writeService'));
         if (!write?.endpoint) return { ok: false, reason: 'Content write endpoint is unavailable (dev server required).' };
         const srcInfo = sources().find((s) => s.id === source || s.root === source);

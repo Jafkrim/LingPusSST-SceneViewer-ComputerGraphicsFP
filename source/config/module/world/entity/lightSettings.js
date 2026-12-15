@@ -1,6 +1,8 @@
 // Preset lights: point, spot, directional, area.
 export default {
   clickSpawnPosition : [0, 0, 0],
+  category           : 'light',
+  presetCategory     : 'BasicLight',
   defaultColor       : '#ffffff',
   rotationOrder      : 'YXZ',
   catalog : [

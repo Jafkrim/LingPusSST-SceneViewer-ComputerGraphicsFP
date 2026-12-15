@@ -55,6 +55,7 @@ export default {
     'scene.new'             : ['AltLeft+KeyN'],
     'scene.load'            : ['AltLeft+KeyO'],
     'scene.save'            : ['AltLeft+KeyS'],
+    'scene.saveAs'          : ['AltLeft+ShiftLeft+KeyS'],
     'scene.delete'          : ['Delete'],
 
     'editor.undo'           : ['ControlLeft+KeyZ'],

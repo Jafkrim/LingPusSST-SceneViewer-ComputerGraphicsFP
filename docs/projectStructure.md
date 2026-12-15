@@ -43,7 +43,7 @@ Path rule: `content/<source>/<pack>/<folder>/...`
 
 ```text
 content/
-├── engineContent/               # Ships with the project. Tracked in git. Read-only for the app.
+├── engineContent/               # Ships with the project. Tracked in git. Writable from the editor in the dev server.
 │   └── lingPusITS/              # One content pack
 │       ├── pack.json            # Pack metadata: id, name, version, defaultScene, thumbnail
 │       ├── audio/               # .m4a .mp3 .ogg .wav

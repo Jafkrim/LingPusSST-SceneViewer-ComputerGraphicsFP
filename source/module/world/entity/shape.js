@@ -32,6 +32,14 @@ export const activate = (ctx) => ({
   defaultPosition() {
     return ctx.settings.get('clickSpawnPosition') ?? [0, 0, 0];
   },
+  preset(presetType) {
+    if (!(ctx.settings.get('catalog') ?? []).some((item) => item.id === presetType)) return null;
+    return {
+      asset    : { type: 'shape', shape: presetType },
+      category : ctx.settings.get('category'),
+      metadata : { presetCategory: ctx.settings.get('presetCategory'), presetType },
+    };
+  },
   build(entity) {
     const asset   = entity.asset ?? {};
     const kind    = asset.shape ?? 'cube';
@@ -43,7 +51,7 @@ export const activate = (ctx) => ({
 
     const mesh = new Mesh(geometryFor(kind, spec), new MeshStandardMaterial({ color, roughness: rough, metalness: metal }));
     mesh.castShadow = mesh.receiveShadow = true;
-    mesh.userData.presetCategory = 'BasicShape';
+    mesh.userData.presetCategory = ctx.settings.get('presetCategory');
     mesh.userData.presetType     = kind;
     return mesh;
   },

@@ -1,3 +1,8 @@
+// Saves the scene into a writable content pack, or downloads it as a file.
+//   params.dialog true  : always ask for pack and name (Save As)
+//   params.pack, name   : save there without asking
+//   params.local true   : download the file only
+//   no params           : save over the scene that is open when its pack is writable, otherwise ask
 function downloadLocalJson(fileName, data) {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const url  = URL.createObjectURL(blob);
@@ -9,70 +14,100 @@ function downloadLocalJson(fileName, data) {
 }
 
 export function activate(ctx) {
+  const cleanName = (name) => String(name ?? '').trim().replace(/\.scene\.json$/i, '').replace(/^\/+|\/+$/g, '');
+
   return {
     async run(params = {}) {
       const world   = ctx.service.require('world');
       const content = ctx.service.require('content');
       const popup   = ctx.service.get('popup');
       const get     = ctx.settings.get;
+      const pattern = new RegExp(get('namePattern'));
 
-      let pack = params.pack ?? get('defaultPack');
-      let name = params.name ?? (world.sceneName() || get('defaultName'));
-      let mode = params.local ? 'local' : 'workspace';
+      const currentId = world.sceneId();
+      const current   = currentId ? content.scene(currentId) : null;
+      const packs     = content.packs().filter((item) => item.writable);
+      const sources   = new Map(content.sources().map((item) => [item.id, item]));
 
-      if (!params.silent && popup) {
-        const currentId = world.sceneId();
-        const writablePacks = content.packs().filter((p) => {
-          const src = content.source(p.source);
-          return src?.writable;
-        });
-        const idPack = currentId?.includes(':') ? currentId.split(':')[0] : null;
-        const initialPack = (idPack && writablePacks.some((p) => p.id === idPack))
-          ? idPack
-          : (writablePacks[0]?.id ?? pack);
+      let pack   = params.pack ?? null;
+      let name   = params.name ?? null;
+      let local  = Boolean(params.local);
+      let asked  = false;
 
-        const res = await popup.open('confirm', {
-          title          : get('title'),
-          confirmLabel   : get('saveLabel'),
-          secondaryLabel : get('downloadLabel'),
-          fields : [
-            { id: 'pack', label: get('packLabel'), value: initialPack },
-            { id: 'name', label: get('nameLabel'), value: name },
-          ],
-        });
-        if (!res?.value?.confirmed && !res?.value?.secondary) return { cancelled: true };
-        pack = res.value.values?.pack || initialPack;
-        name = res.value.values?.name || name;
-        if (res.value.secondary) mode = 'local';
+      if (!local && !pack && !name && current?.writable && params.dialog !== true) {
+        pack = current.pack;
+        name = current.name;
       }
 
-      world.setSceneName(name);
+      if (!local && (!pack || !name)) {
+        if (!popup || !packs.length) {
+          local = true;
+        } else {
+          const startPack = [current?.pack, get('defaultPack')].find((id) => packs.some((item) => item.id === id)) ?? packs[0].id;
+          const notices   = [...new Set(packs.map((item) => sources.get(item.source)?.notice).filter(Boolean))].join(' ');
+          let   problem   = '';
+          let   draft     = { pack: startPack, name: cleanName(world.sceneName()) || get('defaultName') };
+
+          for (;;) {
+            const res = await popup.open('confirm', {
+              title          : get('title'),
+              message        : [problem, notices].filter(Boolean).join(' '),
+              confirmLabel   : get('saveLabel'),
+              secondaryLabel : get('downloadLabel'),
+              fields : [
+                { id: 'pack', label: get('packLabel'), value: draft.pack, options: packs.map((item) => ({ value: item.id, label: `${item.name} (${sources.get(item.source)?.label ?? item.source})` })) },
+                { id: 'name', label: get('nameLabel'), value: draft.name },
+              ],
+            });
+            if (!res?.value?.confirmed && !res?.value?.secondary) return { cancelled: true };
+            draft = { pack: res.value.values?.pack || draft.pack, name: cleanName(res.value.values?.name) };
+            if (res.value.secondary) { local = true; break; }
+            if (!pattern.test(draft.name)) { problem = get('nameRule'); continue; }
+
+            const targetId = content.sceneId(draft.pack, draft.name);
+            if (targetId !== currentId && content.scene(targetId)) {
+              const sure = await popup.open('confirm', {
+                title        : get('overwriteTitle'),
+                message      : get('overwriteMessage').replace('{scene}', targetId),
+                confirmLabel : get('overwriteLabel'),
+              });
+              if (!sure?.value?.confirmed) { problem = ''; continue; }
+            }
+            pack  = draft.pack;
+            name  = draft.name;
+            asked = true;
+            break;
+          }
+        }
+      }
+
+      if (asked) world.setSceneName(name);
       const data = world.serialize();
       if (!data) throw new Error('Scene serializer is not active.');
 
-      if (mode === 'local') {
-        const fileName = `${name.replace(/\.scene\.json$/i, '')}${get('extension')}`;
+      const fileBase = cleanName(local ? (name || world.sceneName()) : name).replace(/\//g, '-') || get('defaultName');
+      const download = () => {
+        const fileName = `${fileBase}${get('extension')}`;
         downloadLocalJson(fileName, data);
         ctx.emit('editor:sceneSaved', { mode: 'local', fileName, count: data.entities.length });
         return { mode: 'local', fileName };
-      }
+      };
+      if (local) return download();
 
-      const result = await content.saveScene({ source: 'user', pack, name, data });
+      const target = packs.find((item) => item.id === pack);
+      const result = await content.saveScene({ source: target?.source ?? get('defaultSource'), pack, name: cleanName(name), data });
       if (!result.ok) {
         if (popup) {
           const fallback = await popup.open('confirm', {
-            title        : 'Workspace Save Unavailable',
-            message      : `${result.reason} Download local ${get('extension')} file instead?`,
+            title        : get('failTitle'),
+            message      : `${result.reason} ${get('failMessage')}`,
             confirmLabel : get('downloadLabel'),
           });
-          if (fallback?.value?.confirmed) {
-            const fileName = `${name.replace(/\.scene\.json$/i, '')}${get('extension')}`;
-            downloadLocalJson(fileName, data);
-            return { mode: 'local', fileName };
-          }
+          if (fallback?.value?.confirmed) return download();
         }
         throw new Error(result.reason);
       }
+      world.setSceneId(result.sceneId);
       ctx.emit('editor:sceneSaved', { mode: 'workspace', ...result, count: data.entities.length });
       return result;
     },

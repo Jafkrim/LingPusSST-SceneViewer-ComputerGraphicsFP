@@ -24,6 +24,8 @@ export function scrubNumberCreate({
 
   const root = document.createElement('div');
   root.className = 'lp-scrub';
+  // Marks the scrubber as UI so viewport input (selection, gizmos, camera) ignores pointer events on it; see `interactiveSelector` in keyboardMouseSettings.
+  root.dataset.lpInteractive = '';
 
   const display = document.createElement('div');
   display.className = 'lp-scrub__display';
