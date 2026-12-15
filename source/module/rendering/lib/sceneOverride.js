@@ -1,12 +1,12 @@
-// Shared non-guide mesh material swap helper for diagnostic viewport view modes (unlit, wireframe, lighting, reflection).
+// Shared non-guide mesh material swap helper for diagnostic viewport view modes and styles.
 export function isSceneGuide(obj) {
   for (let n = obj; n; n = n.parent) {
-    if (n.userData?.isViewportGuide || n.userData?.isGizmo) return true;
+    if (n.userData?.isViewportGuide || n.userData?.isGizmo || n.userData?.isSky) return true;
   }
   return Boolean(obj.material?.isShaderMaterial);
 }
 
-export function materialSwapCreate() {
+export function materialSwapCreate({ disposeOnRestore = false } = {}) {
   const saved = [];
 
   return {
@@ -26,7 +26,7 @@ export function materialSwapCreate() {
       for (let i = saved.length - 1; i >= 0; i -= 1) {
         const { obj, original, created } = saved[i];
         obj.material = original;
-        if (created) {
+        if (disposeOnRestore && created) {
           if (Array.isArray(created)) created.forEach((m) => m?.dispose?.());
           else created.dispose?.();
         }

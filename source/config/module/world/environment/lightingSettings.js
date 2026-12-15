@@ -7,7 +7,7 @@ export default {
   minElevationY : 0.14,
   sun: {
     color         : '#fff4e0',
-    intensity     : 2.2,
+    intensity     : 1.45,
     position      : [30, 50, 20],
     castShadow    : true,
     shadowMapSize : 2048,
@@ -16,13 +16,13 @@ export default {
   hemisphere: {
     skyColor    : '#bcd4f0',
     groundColor : '#5a5648',
-    intensity   : 0.8,
+    intensity   : 0.4,
   },
   diurnal: {
-    sunDayIntensity       : 2.6,
+    sunDayIntensity       : 1.45,
     sunNightIntensity     : 0.22,
-    hemiDayIntensity      : 0.85,
-    hemiNightIntensity    : 0.25,
+    hemiDayIntensity      : 0.4,
+    hemiNightIntensity    : 0.22,
     sunPalette: {
       day      : '#fff5e4',
       twilight : '#ff8c42',

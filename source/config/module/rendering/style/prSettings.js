@@ -1,7 +1,7 @@
 // toneMapping: the name of a three.js tone mapping without the "ToneMapping" ending (No, Linear, Reinhard, Cineon, ACESFilmic, AgX, Neutral).
 export default {
   toneMapping : 'ACESFilmic',
-  exposure    : 1,
+  exposure    : 0.65,
   shadows     : true,
 };
 

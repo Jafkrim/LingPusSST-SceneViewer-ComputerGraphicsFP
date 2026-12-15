@@ -1,5 +1,6 @@
-// Reflection view mode: chrome mirror material override to inspect HDRI / specular environment reflections.
-import { MeshStandardMaterial } from 'three';
+// Reflection view mode: mirror-like metallic override to inspect IBL/HDRI reflections and normal continuity.
+import { MeshStandardMaterial, PMREMGenerator } from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { materialSwapCreate } from '../lib/sceneOverride.js';
 
 export const index = 5;
@@ -12,11 +13,49 @@ export function activate(ctx) {
     metalness : ctx.settings.get('metalness'),
   });
 
-  ctx.scope.add(() => { swap.restore(); mat.dispose(); });
+  let fallbackEnvRT  = null;
+  let swappedScene   = null;
+  let prevEnv        = null;
+
+  const ensureFallbackEnv = (renderer) => {
+    if (fallbackEnvRT) return fallbackEnvRT.texture;
+    const pmrem   = new PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    fallbackEnvRT = pmrem.fromScene(roomEnv, ctx.settings.get('fallbackEnvSigma'));
+    roomEnv.dispose();
+    pmrem.dispose();
+    return fallbackEnvRT.texture;
+  };
+
+  const restoreEnv = () => {
+    if (swappedScene) {
+      swappedScene.environment = prevEnv;
+      swappedScene = null;
+      prevEnv      = null;
+    }
+  };
+
+  ctx.scope.add(() => {
+    swap.restore();
+    restoreEnv();
+    fallbackEnvRT?.dispose();
+    fallbackEnvRT = null;
+    mat.dispose();
+  });
 
   return {
-    id           : 'reflection',
-    beforeRender : ({ scene }) => swap.apply(scene, () => mat),
-    afterRender  : () => swap.restore(),
+    id : 'reflection',
+    beforeRender({ renderer, scene }) {
+      if (scene && !scene.environment && renderer) {
+        swappedScene      = scene;
+        prevEnv           = scene.environment;
+        scene.environment = ensureFallbackEnv(renderer);
+      }
+      swap.apply(scene, () => mat);
+    },
+    afterRender() {
+      swap.restore();
+      restoreEnv();
+    },
   };
 }

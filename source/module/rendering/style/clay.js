@@ -44,7 +44,11 @@ export function activate(ctx, api) {
   return {
     id: 'clay',
     render() {
-      const { renderer, scene, camera } = api;
+      const { renderer, scene, camera, viewMode } = api;
+      if (viewMode && viewMode !== 'lit') {
+        renderer.render(scene, camera);
+        return;
+      }
       swap.apply(scene, () => clayMat);
       try {
         renderer.render(scene, camera);

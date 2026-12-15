@@ -7,6 +7,22 @@ import { computeSolarState, wrapHours } from '../lib/sunCycle.js';
 
 let activeState = null;
 
+function patchSkyRadiance(skyMesh, initialScale) {
+  const mat  = skyMesh.material;
+  const frag = mat?.fragmentShader;
+  if (!mat || !frag) return;
+  mat.uniforms.uRadianceScale = { value: initialScale };
+  const anchor = frag.includes('#include <tonemapping_fragment>')
+    ? '#include <tonemapping_fragment>'
+    : (frag.includes('#include <colorspace_fragment>') ? '#include <colorspace_fragment>' : null);
+  if (!anchor) return;
+  mat.fragmentShader = `uniform float uRadianceScale;\n${frag.replace(
+    anchor,
+    `gl_FragColor.rgb *= uRadianceScale;\n${anchor}`,
+  )}`;
+  mat.needsUpdate = true;
+}
+
 function applySky(ctx, state) {
   const get = ctx.settings.get;
   const { scene, store, skyMesh, beforeBg, sunDir } = state;
@@ -39,6 +55,10 @@ function applySky(ctx, state) {
     uniforms.rayleigh.value        = numberLerp(get('nightRayleigh'), get('rayleigh'), solar.dayFactor);
     uniforms.mieCoefficient.value  = get('mieCoefficient');
     uniforms.mieDirectionalG.value = get('mieDirectionalG');
+    if (uniforms.uRadianceScale) {
+      const baseScale = numberLerp(get('nightRadianceScale'), get('dayRadianceScale'), solar.dayFactor);
+      uniforms.uRadianceScale.value = numberLerp(baseScale, get('twilightRadianceScale'), solar.twilightFactor);
+    }
   } else {
     skyMesh.visible = false;
     scene.background = new Color(get('color'));
@@ -52,11 +72,16 @@ export function activate(ctx, { scene, store }) {
   const beforeBg = scene.background;
 
   const skyMesh = new Sky();
+  patchSkyRadiance(skyMesh, get('dayRadianceScale'));
   skyMesh.name = 'EnvironmentSkyDome';
   skyMesh.scale.setScalar(get('skyScale'));
   skyMesh.frustumCulled = false;
+  skyMesh.renderOrder = -1000;
+  skyMesh.material.depthTest  = false;
+  skyMesh.material.depthWrite = false;
   skyMesh.userData.excludeFromHierarchy = true;
   skyMesh.userData.isEnvironment = true;
+  skyMesh.userData.isSky = true;
   scene.add(skyMesh);
 
   const state = {

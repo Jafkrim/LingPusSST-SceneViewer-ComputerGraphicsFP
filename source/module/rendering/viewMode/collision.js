@@ -1,70 +1,39 @@
-// Collision view mode: Blender-style studio matcap on collidable meshes, hides helpers/guides and shadows.
-import { CanvasTexture, DoubleSide, MeshMatcapMaterial, SRGBColorSpace } from 'three';
+// Collision view mode: renders scene meshes as solid flat-shaded collision volumes (using theme token --lp-viewmode-collision) while keeping the sky and viewport guides intact.
+import { MeshStandardMaterial } from 'three';
 import { readTokenColor } from '../../../ui-kit/style/tokenRead.js';
-import { isSceneGuide } from '../lib/sceneOverride.js';
+import { materialSwapCreate } from '../lib/sceneOverride.js';
 
 export const index = 6;
 
-function makeMatcap(size, stops) {
-  const cv   = document.createElement('canvas');
-  cv.width   = cv.height = size;
-  const g    = cv.getContext('2d');
-  const grad = g.createRadialGradient(size * 0.36, size * 0.3, size * 0.04, size / 2, size / 2, size * 0.55);
-  for (const [offset, stopColor] of stops) grad.addColorStop(offset, stopColor);
-  g.fillStyle = grad;
-  g.fillRect(0, 0, size, size);
-  const tex = new CanvasTexture(cv);
-  tex.colorSpace = SRGBColorSpace;
-  return tex;
-}
-
-export function activate(ctx, { scene }) {
-  const matcapTex = makeMatcap(ctx.settings.get('matcapSize'), ctx.settings.get('matcapStops'));
-  const material  = new MeshMatcapMaterial({
-    color  : readTokenColor('--lp-viewmode-collision'),
-    matcap : matcapTex,
-    side   : DoubleSide,
+export function activate(ctx) {
+  const get      = ctx.settings.get;
+  const swap     = materialSwapCreate();
+  const tint     = readTokenColor(get('colorToken'), get('fallbackHex'));
+  const opacity  = Number(get('opacity'));
+  const alpha    = Number.isFinite(opacity) ? opacity : 1;
+  const material = new MeshStandardMaterial({
+    color             : tint,
+    emissive          : tint,
+    emissiveIntensity : get('emissiveIntensity'),
+    roughness         : get('roughness'),
+    metalness         : get('metalness'),
+    flatShading       : Boolean(get('flatShading')),
+    wireframe         : Boolean(get('wireframe')),
+    transparent       : alpha < 1,
+    opacity           : alpha,
   });
 
-  ctx.on('theme:applied', () => material.color.set(readTokenColor('--lp-viewmode-collision')));
-
-  let prevOverride = null;
-  let frameHidden  = [];
-  let frameLights  = [];
-  let frameShadows = [];
-
-  const restore = () => {
-    if (scene) scene.overrideMaterial = prevOverride ?? null;
-    for (const o of frameHidden)  o.visible = true;
-    for (const l of frameLights)  l.castShadow = true;
-    for (const m of frameShadows) m.castShadow = true;
-    frameHidden = frameLights = frameShadows = [];
-    prevOverride = null;
+  const refreshColor = () => {
+    const next = readTokenColor(get('colorToken'), get('fallbackHex'));
+    material.color.set(next);
+    material.emissive.set(next);
   };
-
-  ctx.scope.add(() => {
-    restore();
-    material.dispose();
-    matcapTex.dispose();
-  });
+  ctx.on('theme:applied', refreshColor);
+  ctx.scope.add(() => { swap.restore(); material.dispose(); });
 
   return {
-    id : 'collision',
-    beforeRender({ scene: s }) {
-      if (!s) return;
-      prevOverride = s.overrideMaterial;
-      s.overrideMaterial = material;
-      frameHidden = []; frameLights = []; frameShadows = [];
-      s.traverse((o) => {
-        if (o.isLight && o.castShadow) { frameLights.push(o); o.castShadow = false; }
-        if ((o.isMesh || o.isLine || o.isPoints || o.isSprite) && o.visible && isSceneGuide(o)) {
-          frameHidden.push(o); o.visible = false;
-        }
-        if ((o.isMesh || o.isBatchedMesh) && o.castShadow) {
-          frameShadows.push(o); o.castShadow = false;
-        }
-      });
-    },
-    afterRender : restore,
+    id           : 'collision',
+    beforeRender : ({ scene }) => swap.apply(scene, () => material),
+    afterRender  : () => swap.restore(),
   };
 }

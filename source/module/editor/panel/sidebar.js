@@ -136,7 +136,18 @@ export function activate(ctx) {
         })));
       };
 
+      const renderSectionOpenState = new Map();
+      const addRenderSection = (id, title, children, defaultOpen = true) => {
+        renderBody.append(sectionCreate({
+          title,
+          children,
+          open     : renderSectionOpenState.get(id) ?? defaultOpen,
+          onToggle : (open) => renderSectionOpenState.set(id, open),
+        }));
+      };
+
       const rebuildRenderTab = () => {
+        const prevScrollTop = renderBody.scrollTop;
         renderBody.replaceChildren();
 
         // Rendering Style & Tone Mapping section
@@ -175,7 +186,7 @@ export function activate(ctx) {
             label   : 'Capture Clean PNG (F12)',
             onClick : () => editor.run('captureScreenshot'),
           }));
-          renderBody.append(sectionCreate({ title: 'Style & Tone Mapping', children: styleControls, open: true }));
+          addRenderSection('style', 'Style & Tone Mapping', styleControls, true);
         }
 
         // Time of Day & Fog section
@@ -240,7 +251,7 @@ export function activate(ctx) {
               })
             );
           }
-          renderBody.append(sectionCreate({ title: 'Time of Day & Fog', children: todControls, open: true }));
+          addRenderSection('timeOfDay', 'Time of Day & Fog', todControls, true);
         }
 
         // Post-Processing section
@@ -303,7 +314,7 @@ export function activate(ctx) {
               onChange : (v) => ppHandle.set('contrast', v),
             }),
           ];
-          renderBody.append(sectionCreate({ title: 'Post-Processing', children: ppControls, open: false }));
+          addRenderSection('postProcess', 'Post-Processing', ppControls, false);
         }
 
         // Depth Buffer section
@@ -320,7 +331,7 @@ export function activate(ctx) {
         if (dState.pendingRestart) {
           depthItems.push(readonlyCreate({ label: 'Status', value: 'Reload required for swap' }));
         }
-        renderBody.append(sectionCreate({ title: 'Depth Buffer', children: depthItems, open: true }));
+        addRenderSection('depthBuffer', 'Depth Buffer', depthItems, true);
 
         // Viewport Guides section
         const guidesHandle = settings.handle('world.viewportGuides');
@@ -330,7 +341,7 @@ export function activate(ctx) {
             value    : Boolean(guidesHandle.get(g.key)),
             onChange : (v) => guidesHandle.set(g.key, Boolean(v)),
           }));
-          renderBody.append(sectionCreate({ title: 'Viewport Guides', children: guideControls, open: true }));
+          addRenderSection('viewportGuides', 'Viewport Guides', guideControls, true);
         }
 
         // Scene Environment toggles (Sky, Lighting, Fog, Ground, Landmarks) + Clear HDRI
@@ -347,8 +358,10 @@ export function activate(ctx) {
               onClick : () => { world.setHdri(null); rebuildRenderTab(); },
             }));
           }
-          renderBody.append(sectionCreate({ title: 'Environment', children: envControls, open: true }));
+          addRenderSection('environment', 'Environment', envControls, true);
         }
+
+        renderBody.scrollTop = prevScrollTop;
       };
 
       rebuildHierarchy();
@@ -359,7 +372,10 @@ export function activate(ctx) {
         tree.setSelected(selection);
         rebuildInspector();
       });
-      ctx.on('world:changed', rebuildHierarchy);
+      ctx.on('world:changed', ({ reason } = {}) => {
+        if (reason === 'materialProperty') return;
+        rebuildHierarchy();
+      });
       ctx.on('world:sceneLoaded', rebuildHierarchy);
       ctx.on('world:entityAdded', rebuildHierarchy);
       ctx.on('world:entityRemoved', rebuildHierarchy);

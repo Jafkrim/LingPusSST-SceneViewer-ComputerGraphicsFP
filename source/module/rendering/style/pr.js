@@ -2,13 +2,24 @@
 import * as THREE from 'three';
 
 export function activate(ctx, api) {
+  let activeToneMapping = THREE.ACESFilmicToneMapping;
+  let activeExposure    = 1;
+  let activeShadows     = true;
+
+  const syncRenderer = () => {
+    api.renderer.toneMapping         = activeToneMapping;
+    api.renderer.toneMappingExposure = activeExposure;
+    api.renderer.shadowMap.enabled   = activeShadows;
+  };
+
   const apply = () => {
     const toneMapping = THREE[`${ctx.settings.get('toneMapping')}ToneMapping`];
     if (toneMapping === undefined) throw new Error(`unknown toneMapping "${ctx.settings.get('toneMapping')}"`);
 
-    api.renderer.toneMapping         = toneMapping;
-    api.renderer.toneMappingExposure = ctx.settings.get('exposure');
-    api.renderer.shadowMap.enabled   = ctx.settings.get('shadows');
+    activeToneMapping = toneMapping;
+    activeExposure    = ctx.settings.get('exposure');
+    activeShadows     = Boolean(ctx.settings.get('shadows'));
+    syncRenderer();
   };
 
   const before = {
@@ -27,5 +38,11 @@ export function activate(ctx, api) {
     api.renderer.shadowMap.enabled   = before.shadows;
   });
 
-  return { id: 'pr', render: () => api.renderer.render(api.scene, api.camera) };
+  return {
+    id: 'pr',
+    render() {
+      syncRenderer();
+      api.renderer.render(api.scene, api.camera);
+    },
+  };
 }

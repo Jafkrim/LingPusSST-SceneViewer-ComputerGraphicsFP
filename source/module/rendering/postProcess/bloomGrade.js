@@ -18,7 +18,8 @@ const BRIGHT_FRAG = /* glsl */ `
   varying vec2 vUv;
   void main() {
     vec3 col = texture2D(tScene, vUv).rgb;
-    float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    vec3 lin = pow(max(col, 0.0), vec3(2.2));
+    float lum = dot(lin, vec3(0.2126, 0.7152, 0.0722));
     float soft = smoothstep(uThreshold, uThreshold + 0.25, lum);
     gl_FragColor = vec4(col * soft, 1.0);
   }

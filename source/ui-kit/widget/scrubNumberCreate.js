@@ -24,6 +24,7 @@ export function scrubNumberCreate({
 
   const root = document.createElement('div');
   root.className = 'lp-scrub';
+  root.dataset.lpInteractive = 'true';
 
   const display = document.createElement('div');
   display.className = 'lp-scrub__display';
@@ -86,6 +87,8 @@ export function scrubNumberCreate({
     syncText();
   };
 
+  input.addEventListener('pointerdown', (e) => e.stopPropagation());
+  input.addEventListener('click', (e) => e.stopPropagation());
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') closeEdit(true);
     else if (e.key === 'Escape') closeEdit(false);
@@ -95,6 +98,7 @@ export function scrubNumberCreate({
   display.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || editing) return;
     e.preventDefault();
+    e.stopPropagation();
     const startX   = e.clientX;
     const startVal = isMixed || !Number.isFinite(current) ? (infinityThreshold ?? 0) : current;
     let moved      = false;

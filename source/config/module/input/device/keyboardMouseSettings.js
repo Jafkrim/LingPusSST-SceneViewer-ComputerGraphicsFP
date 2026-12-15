@@ -6,7 +6,7 @@ export default {
   blockZoom           : true,
   zoomKeys            : ['+', '-', '=', '_', '0'],
   blockShortcuts      : true,
-  interactiveSelector : '[data-lp-interactive], input, textarea, select, button, a, [contenteditable="true"]',
+  interactiveSelector : '[data-lp-interactive], .lp-dock-top, .lp-dock-right, .lp-dock-bottom, .lp-tb-menu, .lp-scrub, .lp-stats, .lp-axis-gizmo, .lp-modal-backdrop, .lp-pie, input, textarea, select, button, a, [contenteditable="true"]',
   guard: {
     contextMenu  : true,
     mouseButtons : [1, 3, 4],

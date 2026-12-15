@@ -4,6 +4,7 @@ import '../style/widget.css';
 export function statListCreate({ title = 'Statistics', rows = [] } = {}) {
   const root = document.createElement('aside');
   root.className = 'lp-stats';
+  root.dataset.lpInteractive = 'true';
 
   const heading = document.createElement('div');
   heading.className   = 'lp-stats__title';

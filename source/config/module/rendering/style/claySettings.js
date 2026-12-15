@@ -1,7 +1,7 @@
 // Settings for the studio Clay geometry inspection rendering style.
 export default {
   toneMapping : 'ACESFilmic',
-  exposure    : 1.05,
+  exposure    : 0.95,
   shadows     : true,
   clayColor   : '#d6d1c9',
   roughness   : 0.88,

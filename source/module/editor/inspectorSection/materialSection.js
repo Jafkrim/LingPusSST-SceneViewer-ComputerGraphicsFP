@@ -59,6 +59,9 @@ export function activate(ctx) {
         wrap.append(colorCreate({
           label : fields.color.label,
           value : `#${primary.color.getHexString()}`,
+          onInput(hex) {
+            for (const { mats } of entries) for (const m of mats) m.color?.set?.(hex);
+          },
           onChange(hex) {
             for (const { mats } of entries) for (const m of mats) m.color?.set?.(hex);
             recordMeta('color', hex);
@@ -104,6 +107,9 @@ export function activate(ctx) {
         wrap.append(colorCreate({
           label : fields.emissive.label,
           value : `#${primary.emissive.getHexString()}`,
+          onInput(hex) {
+            for (const { mats } of entries) for (const m of mats) m.emissive?.set?.(hex);
+          },
           onChange(hex) {
             for (const { mats } of entries) for (const m of mats) m.emissive?.set?.(hex);
             recordMeta('emissive', hex);

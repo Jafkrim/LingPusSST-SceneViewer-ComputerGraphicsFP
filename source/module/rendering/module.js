@@ -65,6 +65,7 @@ function makeApi(ctx) {
     get renderer() { return renderer; },
     get scene()    { return ctx.service.require('world').scene; },
     get camera()   { return ctx.service.require('camera').object; },
+    get viewMode() { return ctx.settings.get('viewMode'); },
   };
 }
 
@@ -74,13 +75,17 @@ function renderOnce(ctx, frame) {
   const cam   = ctx.service.get('camera')?.object;
   if (!world?.scene || !cam) return;
 
-  const api = { renderer, scene: world.scene, camera: cam };
+  const api = { renderer, scene: world.scene, camera: cam, viewMode: ctx.settings.get('viewMode') };
   gpuTimer?.beginFrame();
   depthMode?.syncCamera(cam);
 
-  for (const { value } of viewTracker?.entries() ?? []) value?.beforeRender?.(api);
-  for (const { value } of styleTracker?.entries() ?? []) value?.render?.(frame);
-  for (const { value } of viewTracker?.entries() ?? []) value?.afterRender?.(api);
+  const views = viewTracker?.entries() ?? [];
+  for (const { value } of views) value?.beforeRender?.(api);
+  try {
+    for (const { value } of styleTracker?.entries() ?? []) value?.render?.(frame);
+  } finally {
+    for (const { value } of views) value?.afterRender?.(api);
+  }
 
   if (depthMode?.verifyAfterRender(cam, depthMode.current, world.scene)) {
     emitDepthState(ctx);

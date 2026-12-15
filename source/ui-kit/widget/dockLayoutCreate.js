@@ -25,9 +25,11 @@ export function dockLayoutCreate({
 
   const topSlot     = document.createElement('div');
   topSlot.className = 'lp-dock-top';
+  topSlot.dataset.lpInteractive = 'true';
 
   const rightSlot     = document.createElement('aside');
   rightSlot.className = 'lp-dock-right';
+  rightSlot.dataset.lpInteractive = 'true';
   rightSlot.style.width = `${sideWidth}px`;
 
   const rightResizer     = document.createElement('div');
@@ -36,6 +38,7 @@ export function dockLayoutCreate({
 
   const bottomSlot     = document.createElement('section');
   bottomSlot.className = 'lp-dock-bottom';
+  bottomSlot.dataset.lpInteractive = 'true';
   bottomSlot.style.height = `${bottomH}px`;
 
   const bottomResizer     = document.createElement('div');
@@ -45,7 +48,7 @@ export function dockLayoutCreate({
   const overlaySlot     = document.createElement('div');
   overlaySlot.className = 'lp-dock-overlay';
 
-  root.append(topSlot, rightSlot, bottomSlot, overlaySlot);
+  root.append(overlaySlot, bottomSlot, rightSlot, topSlot);
 
   const docStyle = globalThis.document?.documentElement?.style;
   const syncVars = () => {
