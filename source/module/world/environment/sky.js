@@ -1,9 +1,9 @@
-// Procedural physical Sky dome + Dynamic Time-of-Day driver (yields automatically when HDRI is active).
+// Procedural physical Sky dome + Astronomical Daycycle driver (yields automatically when HDRI is active).
 import { Color, Vector3 } from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { lerp as numberLerp } from '../../../shared/math/numberLerp.js';
 import { objectDispose } from '../../../shared/disposal/objectDispose.js';
-import { computeSolarState, wrapHours } from '../lib/sunCycle.js';
+import { computeAstronomicalSolarState, readRealtimeClock, wrapHours } from '../lib/sunCycle.js';
 
 let activeState = null;
 
@@ -12,16 +12,43 @@ function applySky(ctx, state) {
   const { scene, store, skyMesh, beforeBg, sunDir } = state;
   const hasHdri    = Boolean(store.info?.hdri);
   const isPhysical = get('mode') === 'physical';
+  const clockMode  = get('clockMode');
 
-  const solar = computeSolarState(state.timeHours, get('azimuthDeg'), sunDir);
+  let baseHours = state.timeHours;
+  let dayOfYear = get('dayOfYear');
+  if (clockMode === 'realtime') {
+    const live = readRealtimeClock(get('timezoneOffsetHours'));
+    baseHours  = live.timeHours;
+    dayOfYear  = live.dayOfYear;
+    state.timeHours = baseHours;
+  }
+
+  const solar = computeAstronomicalSolarState({
+    timeHours           : baseHours,
+    timeOffsetHours     : get('timeOffsetHours'),
+    timezoneOffsetHours : get('timezoneOffsetHours'),
+    dayOfYear,
+    latitude            : get('latitude'),
+    longitude           : get('longitude'),
+    northYawDeg         : get('northYawDeg'),
+  }, sunDir);
+
   store.timeOfDay = {
-    timeHours      : solar.timeHours,
-    azimuthDeg     : solar.azimuthDeg,
-    elevationDeg   : solar.elevationDeg,
-    dayFactor      : solar.dayFactor,
-    twilightFactor : solar.twilightFactor,
-    nightFactor    : solar.nightFactor,
-    sunDirection   : { x: sunDir.x, y: sunDir.y, z: sunDir.z },
+    clockMode           : clockMode,
+    timeHours           : solar.timeHours,
+    effectiveHours      : solar.effectiveHours,
+    timeOffsetHours     : solar.timeOffsetHours,
+    timezoneOffsetHours : solar.timezoneOffsetHours,
+    dayOfYear           : solar.dayOfYear,
+    latitude            : solar.latitude,
+    longitude           : solar.longitude,
+    elevationDeg        : solar.elevationDeg,
+    azimuthDeg          : solar.azimuthDeg,
+    dayFactor           : solar.dayFactor,
+    twilightFactor      : solar.twilightFactor,
+    nightFactor         : solar.nightFactor,
+    clockLabel          : solar.clockLabel,
+    sunDirection        : { x: sunDir.x, y: sunDir.y, z: sunDir.z },
   };
 
   if (hasHdri) {
@@ -57,6 +84,7 @@ export function activate(ctx, { scene, store }) {
   skyMesh.frustumCulled = false;
   skyMesh.userData.excludeFromHierarchy = true;
   skyMesh.userData.isEnvironment = true;
+  skyMesh.userData.isSky = true;
   scene.add(skyMesh);
 
   const state = {
@@ -64,9 +92,10 @@ export function activate(ctx, { scene, store }) {
     store,
     skyMesh,
     beforeBg,
-    visible   : Boolean(get('visible') ?? true),
-    timeHours : wrapHours(get('timeHours')),
-    sunDir    : new Vector3(),
+    visible      : Boolean(get('visible') ?? true),
+    timeHours    : wrapHours(get('timeHours')),
+    realtimeWait : 0,
+    sunDir       : new Vector3(),
   };
   activeState = state;
 
@@ -80,12 +109,17 @@ export function activate(ctx, { scene, store }) {
   });
 
   ctx.on('world:hdriChanged', () => applySky(ctx, state));
-  ctx.on('world:setTimeOfDay', ({ timeHours, azimuthDeg } = {}) => {
-    if (Number.isFinite(timeHours)) {
-      state.timeHours = wrapHours(timeHours);
+  ctx.on('world:setTimeOfDay', (payload = {}) => {
+    if (Number.isFinite(payload.timeHours)) {
+      state.timeHours = wrapHours(payload.timeHours);
       ctx.settings.set('timeHours', state.timeHours);
     }
-    if (Number.isFinite(azimuthDeg)) ctx.settings.set('azimuthDeg', azimuthDeg);
+    if (Number.isFinite(payload.timeOffsetHours)) ctx.settings.set('timeOffsetHours', payload.timeOffsetHours);
+    if (Number.isFinite(payload.timezoneOffsetHours)) ctx.settings.set('timezoneOffsetHours', payload.timezoneOffsetHours);
+    if (Number.isFinite(payload.latitude)) ctx.settings.set('latitude', payload.latitude);
+    if (Number.isFinite(payload.longitude)) ctx.settings.set('longitude', payload.longitude);
+    if (Number.isFinite(payload.dayOfYear)) ctx.settings.set('dayOfYear', payload.dayOfYear);
+    if (typeof payload.clockMode === 'string') ctx.settings.set('clockMode', payload.clockMode);
     applySky(ctx, state);
   });
 
@@ -111,9 +145,18 @@ export function activate(ctx, { scene, store }) {
 
 export function update(ctx, frame) {
   if (!activeState) return;
-  if (!ctx.settings.get('cycleEnabled')) return;
+  const clockMode = ctx.settings.get('clockMode');
   const dt = frame.gameDt ?? 0;
   if (dt <= 0) return;
-  activeState.timeHours = wrapHours(activeState.timeHours + dt * ctx.settings.get('cycleSpeed'));
-  applySky(ctx, activeState);
+
+  if (clockMode === 'simulated') {
+    activeState.timeHours = wrapHours(activeState.timeHours + dt * ctx.settings.get('cycleSpeed'));
+    applySky(ctx, activeState);
+  } else if (clockMode === 'realtime') {
+    activeState.realtimeWait += dt;
+    if (activeState.realtimeWait >= ctx.settings.get('realtimeSyncSeconds')) {
+      activeState.realtimeWait = 0;
+      applySky(ctx, activeState);
+    }
+  }
 }

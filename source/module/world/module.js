@@ -185,6 +185,7 @@ export default {
       sceneName        : () => store.info.name,
       defaultSceneName : () => store.defaultSceneName,
       currentHdri      : () => store.info.hdri,
+      timeOfDay        : () => (store.timeOfDay ? { ...store.timeOfDay } : null),
       roots            : () => store.roots,
       batchPool        : () => batchPool,
       guides           : () => store.guides,

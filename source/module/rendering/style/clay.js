@@ -35,6 +35,7 @@ export function activate(ctx, api) {
   ctx.settings.onChange(apply);
 
   ctx.scope.add(() => {
+    swap.restore();
     clayMat.dispose();
     api.renderer.toneMapping         = before.toneMapping;
     api.renderer.toneMappingExposure = before.exposure;
@@ -44,7 +45,11 @@ export function activate(ctx, api) {
   return {
     id: 'clay',
     render() {
-      const { renderer, scene, camera } = api;
+      const { renderer, scene, camera, viewMode } = api;
+      if (viewMode && viewMode !== 'lit') {
+        renderer.render(scene, camera);
+        return;
+      }
       swap.apply(scene, () => clayMat);
       try {
         renderer.render(scene, camera);

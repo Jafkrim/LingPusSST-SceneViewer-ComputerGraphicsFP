@@ -2,6 +2,7 @@
 import { buttonCreate }   from '../../../ui-kit/widget/buttonCreate.js';
 import { checkboxCreate } from '../../../ui-kit/widget/checkboxCreate.js';
 import { dropdownCreate } from '../../../ui-kit/widget/dropdownCreate.js';
+import { numberCreate }   from '../../../ui-kit/widget/numberCreate.js';
 import { readonlyCreate } from '../../../ui-kit/widget/readonlyCreate.js';
 import { sectionCreate }  from '../../../ui-kit/widget/sectionCreate.js';
 import { sliderCreate }   from '../../../ui-kit/widget/sliderCreate.js';
@@ -136,8 +137,17 @@ export function activate(ctx) {
         })));
       };
 
+      let solarReadoutVal = null;
+      const updateSolarReadout = (tod) => {
+        if (!solarReadoutVal || !tod) return;
+        const elev = Number.isFinite(tod.elevationDeg) ? `${tod.elevationDeg.toFixed(1)}°` : '—';
+        const az   = Number.isFinite(tod.azimuthDeg) ? `${Math.round(tod.azimuthDeg)}°` : '—';
+        solarReadoutVal.textContent = `${tod.clockLabel ?? '—'} · Elev ${elev} · Az ${az}`;
+      };
+
       const rebuildRenderTab = () => {
         renderBody.replaceChildren();
+        solarReadoutVal = null;
 
         // Rendering Style & Tone Mapping section
         const renderHandle = settings.handle('rendering');
@@ -178,22 +188,39 @@ export function activate(ctx) {
           renderBody.append(sectionCreate({ title: 'Style & Tone Mapping', children: styleControls, open: true }));
         }
 
-        // Time of Day & Fog section
+        // Astronomical Daycycle & Fog section
         const skyHandle = settings.handle('world.sky');
         const fogHandle = settings.handle('world.fog');
         if (skyHandle) {
-          const tRange = get('timeRange');
-          const aRange = get('azimuthRange');
-          const cRange = get('cycleSpeedRange');
+          const tRange   = get('timeRange');
+          const offRange = get('timeOffsetRange');
+          const tzRange  = get('timezoneRange');
+          const doyRange = get('dayOfYearRange');
+          const latRange = get('latitudeRange');
+          const lonRange = get('longitudeRange');
+          const nRange   = get('northYawRange');
+          const cRange   = get('cycleSpeedRange');
+
+          const readoutRow = readonlyCreate({ label: 'Solar', value: '—' });
+          solarReadoutVal  = readoutRow.querySelector('.lp-readonly') ?? readoutRow.lastElementChild;
+          updateSolarReadout(world.timeOfDay?.());
+
           const todControls = [
+            readoutRow,
             dropdownCreate({
               label    : 'Sky Mode',
               value    : skyHandle.get('mode'),
               options  : get('skyModeOptions'),
               onChange : (v) => skyHandle.set('mode', v),
             }),
+            dropdownCreate({
+              label    : 'Clock Mode',
+              value    : skyHandle.get('clockMode'),
+              options  : get('clockModeOptions'),
+              onChange : (v) => skyHandle.set('clockMode', v),
+            }),
             sliderCreate({
-              label    : 'Time (h)',
+              label    : 'Clock (h)',
               value    : skyHandle.get('timeHours'),
               min      : tRange.min,
               max      : tRange.max,
@@ -201,20 +228,55 @@ export function activate(ctx) {
               onChange : (v) => skyHandle.set('timeHours', v),
             }),
             sliderCreate({
-              label    : 'Azimuth',
-              value    : skyHandle.get('azimuthDeg'),
-              min      : aRange.min,
-              max      : aRange.max,
-              step     : aRange.step,
-              onChange : (v) => skyHandle.set('azimuthDeg', v),
-            }),
-            checkboxCreate({
-              label    : 'Auto Cycle',
-              value    : Boolean(skyHandle.get('cycleEnabled')),
-              onChange : (v) => skyHandle.set('cycleEnabled', Boolean(v)),
+              label    : 'Time Offset',
+              value    : skyHandle.get('timeOffsetHours'),
+              min      : offRange.min,
+              max      : offRange.max,
+              step     : offRange.step,
+              onChange : (v) => skyHandle.set('timeOffsetHours', v),
             }),
             sliderCreate({
-              label    : 'Cycle Speed',
+              label    : 'Timezone (UTC)',
+              value    : skyHandle.get('timezoneOffsetHours'),
+              min      : tzRange.min,
+              max      : tzRange.max,
+              step     : tzRange.step,
+              onChange : (v) => skyHandle.set('timezoneOffsetHours', v),
+            }),
+            sliderCreate({
+              label    : 'Day of Year',
+              value    : skyHandle.get('dayOfYear'),
+              min      : doyRange.min,
+              max      : doyRange.max,
+              step     : doyRange.step,
+              onChange : (v) => skyHandle.set('dayOfYear', v),
+            }),
+            numberCreate({
+              label    : 'Latitude',
+              value    : skyHandle.get('latitude'),
+              min      : latRange.min,
+              max      : latRange.max,
+              step     : latRange.step,
+              onChange : (v) => skyHandle.set('latitude', v),
+            }),
+            numberCreate({
+              label    : 'Longitude',
+              value    : skyHandle.get('longitude'),
+              min      : lonRange.min,
+              max      : lonRange.max,
+              step     : lonRange.step,
+              onChange : (v) => skyHandle.set('longitude', v),
+            }),
+            sliderCreate({
+              label    : 'North Yaw',
+              value    : skyHandle.get('northYawDeg'),
+              min      : nRange.min,
+              max      : nRange.max,
+              step     : nRange.step,
+              onChange : (v) => skyHandle.set('northYawDeg', v),
+            }),
+            sliderCreate({
+              label    : 'Sim Speed',
               value    : skyHandle.get('cycleSpeed'),
               min      : cRange.min,
               max      : cRange.max,
@@ -240,7 +302,7 @@ export function activate(ctx) {
               })
             );
           }
-          renderBody.append(sectionCreate({ title: 'Time of Day & Fog', children: todControls, open: true }));
+          renderBody.append(sectionCreate({ title: 'Astronomical Daycycle & Fog', children: todControls, open: true }));
         }
 
         // Post-Processing section
@@ -365,6 +427,7 @@ export function activate(ctx) {
       ctx.on('world:entityRemoved', rebuildHierarchy);
       ctx.on('world:environmentChanged', rebuildRenderTab);
       ctx.on('world:hdriChanged', rebuildRenderTab);
+      ctx.on('world:timeOfDayChanged', updateSolarReadout);
       ctx.on('rendering:reversedZChanged', rebuildRenderTab);
 
       ctx.scope.add(() => {

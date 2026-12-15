@@ -1,7 +1,7 @@
-// Collision view mode: Blender-style studio matcap on collidable meshes, hides helpers/guides and shadows.
+// Collision view mode: Blender-style studio matcap on scene meshes, hiding guides/helpers and shadows cleanly.
 import { CanvasTexture, DoubleSide, MeshMatcapMaterial, SRGBColorSpace } from 'three';
 import { readTokenColor } from '../../../ui-kit/style/tokenRead.js';
-import { isSceneGuide } from '../lib/sceneOverride.js';
+import { materialSwapCreate } from '../lib/sceneOverride.js';
 
 export const index = 6;
 
@@ -18,7 +18,15 @@ function makeMatcap(size, stops) {
   return tex;
 }
 
-export function activate(ctx, { scene }) {
+function isEditorHelper(obj) {
+  for (let n = obj; n; n = n.parent) {
+    if (n.userData?.isViewportGuide || n.userData?.isGizmo) return true;
+  }
+  return false;
+}
+
+export function activate(ctx) {
+  const swap      = materialSwapCreate();
   const matcapTex = makeMatcap(ctx.settings.get('matcapSize'), ctx.settings.get('matcapStops'));
   const material  = new MeshMatcapMaterial({
     color  : readTokenColor('--lp-viewmode-collision'),
@@ -28,18 +36,16 @@ export function activate(ctx, { scene }) {
 
   ctx.on('theme:applied', () => material.color.set(readTokenColor('--lp-viewmode-collision')));
 
-  let prevOverride = null;
   let frameHidden  = [];
   let frameLights  = [];
   let frameShadows = [];
 
   const restore = () => {
-    if (scene) scene.overrideMaterial = prevOverride ?? null;
+    swap.restore();
     for (const o of frameHidden)  o.visible = true;
     for (const l of frameLights)  l.castShadow = true;
     for (const m of frameShadows) m.castShadow = true;
     frameHidden = frameLights = frameShadows = [];
-    prevOverride = null;
   };
 
   ctx.scope.add(() => {
@@ -52,12 +58,11 @@ export function activate(ctx, { scene }) {
     id : 'collision',
     beforeRender({ scene: s }) {
       if (!s) return;
-      prevOverride = s.overrideMaterial;
-      s.overrideMaterial = material;
       frameHidden = []; frameLights = []; frameShadows = [];
+      swap.apply(s, () => material);
       s.traverse((o) => {
         if (o.isLight && o.castShadow) { frameLights.push(o); o.castShadow = false; }
-        if ((o.isMesh || o.isLine || o.isPoints || o.isSprite) && o.visible && isSceneGuide(o)) {
+        if ((o.isMesh || o.isLine || o.isPoints || o.isSprite) && o.visible && isEditorHelper(o)) {
           frameHidden.push(o); o.visible = false;
         }
         if ((o.isMesh || o.isBatchedMesh) && o.castShadow) {

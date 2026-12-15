@@ -1,8 +1,8 @@
 // Settings for the screen-space Bloom & Color Grading post-process plugin.
 export default {
   bloomEnabled     : true,
-  bloomThreshold   : 0.85,
-  bloomStrength    : 0.35,
+  bloomThreshold   : 0.92,
+  bloomStrength    : 0.2,
   bloomRadius      : 2.0,
   blurScale        : 0.5,
   vignetteEnabled  : true,

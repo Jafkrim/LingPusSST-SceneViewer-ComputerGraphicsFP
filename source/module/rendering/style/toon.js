@@ -1,4 +1,4 @@
-// Cel-shaded Toon rendering style with stepped gradient map and inverted-hull ink outlines.
+// Cel-shaded Toon rendering style with cached MeshToonMaterial gradient map and inverted-hull ink outlines.
 import * as THREE from 'three';
 import { materialSwapCreate } from '../lib/sceneOverride.js';
 
@@ -36,8 +36,9 @@ function makeGradientMap(steps) {
 }
 
 export function activate(ctx, api) {
-  const get  = ctx.settings.get;
-  const swap = materialSwapCreate();
+  const get   = ctx.settings.get;
+  const swap  = materialSwapCreate();
+  const cache = new Map();
   let gradientMap = makeGradientMap(get('steps'));
 
   const outlineMat = new THREE.ShaderMaterial({
@@ -56,6 +57,11 @@ export function activate(ctx, api) {
     shadows     : api.renderer.shadowMap.enabled,
   };
 
+  const clearCache = () => {
+    for (const mat of cache.values()) mat.dispose();
+    cache.clear();
+  };
+
   const applyRenderer = () => {
     const tm = THREE[`${get('toneMapping')}ToneMapping`] ?? THREE.NeutralToneMapping;
     api.renderer.toneMapping         = tm;
@@ -71,11 +77,14 @@ export function activate(ctx, api) {
     if (key === 'steps') {
       gradientMap.dispose();
       gradientMap = makeGradientMap(val);
+      clearCache();
     }
     applyRenderer();
   });
 
   ctx.scope.add(() => {
+    swap.restore();
+    clearCache();
     gradientMap.dispose();
     outlineMat.dispose();
     api.renderer.toneMapping         = before.toneMapping;
@@ -84,21 +93,35 @@ export function activate(ctx, api) {
   });
 
   const makeToonMat = (src) => {
-    const baseColor = src?.color ? src.color.clone() : new THREE.Color(get('defaultColor'));
-    return new THREE.MeshToonMaterial({
-      color       : baseColor,
-      map         : src?.map ?? null,
-      transparent : Boolean(src?.transparent),
-      opacity     : src?.opacity ?? 1,
-      side        : src?.side ?? THREE.FrontSide,
-      gradientMap,
-    });
+    if (!src) return null;
+    let toon = cache.get(src);
+    if (!toon) {
+      toon = new THREE.MeshToonMaterial({
+        color       : src.color ? src.color.clone() : new THREE.Color(get('defaultColor')),
+        map         : src.map ?? null,
+        transparent : Boolean(src.transparent),
+        opacity     : src.opacity ?? 1,
+        side        : src.side ?? THREE.FrontSide,
+        gradientMap,
+      });
+      cache.set(src, toon);
+    } else {
+      if (src.color) toon.color.copy(src.color);
+      if (toon.map !== (src.map ?? null)) { toon.map = src.map ?? null; toon.needsUpdate = true; }
+      toon.opacity = src.opacity ?? 1;
+    }
+    return toon;
   };
 
   return {
     id: 'toon',
     render() {
-      const { renderer, scene, camera } = api;
+      const { renderer, scene, camera, viewMode } = api;
+      // Diagnostic view modes (unlit, wireframe, lighting, reflection, collision) take precedence over style swaps.
+      if (viewMode && viewMode !== 'lit') {
+        renderer.render(scene, camera);
+        return;
+      }
 
       // 1. Cel-shaded base pass
       swap.apply(scene, (_obj, original) => (
