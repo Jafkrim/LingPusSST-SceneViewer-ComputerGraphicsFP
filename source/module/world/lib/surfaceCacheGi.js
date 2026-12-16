@@ -23,8 +23,11 @@ function shouldSkipObject(obj) {
   return false;
 }
 
-export function buildSurfaceCache(roots, maxSamples = 256, fallbackAlbedo = null) {
-  const meshes = [];
+// roots: Object3D roots whose visible meshes are sampled.
+// extraSources: [{ geometry, matrixWorld, material }] for geometry that is not a regular mesh in the scene graph
+//               (instances of the BatchedMesh pool: glTF models are drawn that way, so roots alone never see them).
+export function buildSurfaceCache(roots, maxSamples = 256, fallbackAlbedo = null, extraSources = []) {
+  const sources = [];
   for (const root of roots) {
     if (!root) continue;
     root.traverse((obj) => {
@@ -34,29 +37,36 @@ export function buildSurfaceCache(roots, maxSamples = 256, fallbackAlbedo = null
       if (!pos || pos.count < 3) return;
       const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
       if (mat?.transparent && (mat.opacity ?? 1) < 0.5) return;
-      meshes.push(obj);
+      obj.updateWorldMatrix(true, false);
+      sources.push({ geometry: geo, matrixWorld: obj.matrixWorld, material: mat });
     });
   }
+  for (const extra of extraSources) {
+    const pos = extra?.geometry?.attributes?.position;
+    if (!pos || pos.count < 3 || !extra.matrixWorld) continue;
+    const mat = Array.isArray(extra.material) ? extra.material[0] : extra.material;
+    if (mat?.transparent && (mat.opacity ?? 1) < 0.5) continue;
+    sources.push({ geometry: extra.geometry, matrixWorld: extra.matrixWorld, material: mat });
+  }
 
-  if (!meshes.length) return [];
+  if (!sources.length) return [];
 
   const budget  = Math.max(8, Math.min(2048, Math.round(maxSamples)));
-  const perMesh = Math.max(1, Math.floor(budget / meshes.length));
+  const perMesh = Math.max(1, Math.floor(budget / sources.length));
   const surfels = [];
   const defaultColor = fallbackAlbedo ? new Color(fallbackAlbedo) : new Color(0.5, 0.5, 0.5);
 
-  for (const mesh of meshes) {
+  for (const source of sources) {
     if (surfels.length >= budget) break;
-    mesh.updateWorldMatrix(true, false);
-    tmpMat3.getNormalMatrix(mesh.matrixWorld);
+    tmpMat3.getNormalMatrix(source.matrixWorld);
 
-    const geo      = mesh.geometry;
+    const geo      = source.geometry;
     const pos      = geo.attributes.position;
     const idx      = geo.index;
     const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
     if (triCount <= 0) continue;
 
-    const mat    = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    const mat    = source.material;
     const albedo = mat?.color ? mat.color.clone() : defaultColor.clone();
     const take   = Math.min(triCount, perMesh, budget - surfels.length);
     const stride = Math.max(1, Math.floor(triCount / take));
@@ -66,9 +76,9 @@ export function buildSurfaceCache(roots, maxSamples = 256, fallbackAlbedo = null
       const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
       const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
 
-      tmpV0.fromBufferAttribute(pos, i0).applyMatrix4(mesh.matrixWorld);
-      tmpV1.fromBufferAttribute(pos, i1).applyMatrix4(mesh.matrixWorld);
-      tmpV2.fromBufferAttribute(pos, i2).applyMatrix4(mesh.matrixWorld);
+      tmpV0.fromBufferAttribute(pos, i0).applyMatrix4(source.matrixWorld);
+      tmpV1.fromBufferAttribute(pos, i1).applyMatrix4(source.matrixWorld);
+      tmpV2.fromBufferAttribute(pos, i2).applyMatrix4(source.matrixWorld);
 
       tmpE1.subVectors(tmpV1, tmpV0);
       tmpE2.subVectors(tmpV2, tmpV0);

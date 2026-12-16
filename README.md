@@ -145,7 +145,7 @@ npm run dev
      1. `sceneLoad` reads the file.
      2. `entity` plugins (`box`, `shape`, `light`, `model` with Draco/Meshopt/`BatchedMesh`, `prefab`) build objects into `WorldEntities` / `LightingRig` containers.
      3. `spatial` makes a solid set (BVH), one `collider` plugin (`mesh`, `bounds`, `none`) per object (kept in sync incrementally).
-     4. `environment` plugins (`sky`, `lighting`, `fog`, `globalIllumination`, `ground`, `landmarks`, `hdri`) are added.
+     4. `environment` plugins (`sky`, `lighting`, `fog`, `globalIllumination`, `hdri`) are added.
    - `camera` runs hybrid `walk` mode (capsule, gravity, jump, step-up, slopes + inertial accel/decel, `turnAroundBoost`, toggled `crouch`, gait head bob, and landing spring) from the `playerStart` entity.
    - `rendering` draws with the `pr` style and active `viewMode` (`lit` by default, with live Reversed-Z enabled when supported).
    - `input` holds the pointer lock.
@@ -382,7 +382,7 @@ Design comes from the graphics pipeline: fixed stages are provided by the engine
 | Asset type builder (`box`, `shape`, `light`, `model`, `prefab`) | `module/world/entity/` | plugin + settings |
 | Collider kind (`mesh`, `bounds`, `none`) | `module/world/collider/` | plugin + settings |
 | World system (`sceneLoad`, `sceneSerialize`, `spatial`) | `module/world/system/` | plugin + settings |
-| Environment feature (`sky`, `lighting`, `fog`, `globalIllumination`, `ground`, `landmarks`, `hdri`, `viewportGuides`...) | `module/world/environment/` | plugin + settings |
+| Environment feature (`sky`, `lighting`, `fog`, `globalIllumination`, `hdri`, `viewportGuides`...) | `module/world/environment/` | plugin + settings |
 | Rendering style (`pr` now, toon later) | `module/rendering/style/` | plugin + settings |
 | Viewport view mode (`lit`, `unlit`, `wireframe`, `lighting`, `reflection`, `collision`) | `module/rendering/viewMode/` | plugin + settings |
 | Screen effect over the frame (`ssr`, `bloomGrade`, `selectionOutline`, `transformGizmo`...) | `module/rendering/postProcess/` | plugin + settings |
@@ -596,20 +596,20 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 
 #### Engine
 
-371/371 completed (100.00%)
+367/367 completed (100.00%)
 
 ##### Overview
 
 | source folder | wip | done | total |
 | :--- | ---: | ---: | ---: |
 | app | 0 | 3 | 3 |
-| config | 0 | 100 | 100 |
+| config | 0 | 98 | 98 |
 | core | 0 | 41 | 41 |
-| module | 0 | 145 | 145 |
+| module | 0 | 143 | 143 |
 | shared | 0 | 10 | 10 |
 | tool | 0 | 43 | 43 |
 | ui-kit | 0 | 29 | 29 |
-| **total** | **0** | **371** | **371** |
+| **total** | **0** | **367** | **367** |
 
 ##### Detail
 
@@ -706,9 +706,7 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 | source/config/module/world/entity/shapeSettings.js | - | done |
 | source/config/module/world/environment/fogSettings.js | - | done |
 | source/config/module/world/environment/globalIlluminationSettings.js | - | done |
-| source/config/module/world/environment/groundSettings.js | - | done |
 | source/config/module/world/environment/hdriSettings.js | - | done |
-| source/config/module/world/environment/landmarksSettings.js | - | done |
 | source/config/module/world/environment/lightingSettings.js | - | done |
 | source/config/module/world/environment/skySettings.js | - | done |
 | source/config/module/world/environment/viewportGuidesSettings.js | - | done |
@@ -881,9 +879,7 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 | source/module/world/entity/shape.js | - | done |
 | source/module/world/environment/fog.js | - | done |
 | source/module/world/environment/globalIllumination.js | - | done |
-| source/module/world/environment/ground.js | - | done |
 | source/module/world/environment/hdri.js | - | done |
-| source/module/world/environment/landmarks.js | - | done |
 | source/module/world/environment/lighting.js | - | done |
 | source/module/world/environment/sky.js | - | done |
 | source/module/world/environment/viewportGuides.js | - | done |

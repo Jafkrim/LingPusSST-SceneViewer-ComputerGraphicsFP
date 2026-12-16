@@ -1,6 +1,5 @@
-// Procedural physical Sky dome + Astronomical Time-of-Day driver + lightweight PMREM fallback (yields to HDRI).
-import { Color, PMREMGenerator, Vector3 } from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+// Procedural physical Sky dome + Astronomical Time-of-Day driver. No fallback environment map: without an HDRI nothing reflects.
+import { Color, Vector3 } from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { lerp as numberLerp } from '../../../shared/math/numberLerp.js';
 import { objectDispose } from '../../../shared/disposal/objectDispose.js';
@@ -22,41 +21,6 @@ function patchSkyRadiance(skyMesh, initialScale) {
     `gl_FragColor.rgb *= uRadianceScale;\n${anchor}`,
   )}`;
   mat.needsUpdate = true;
-}
-
-function syncFallbackEnvironment(ctx, state) {
-  const get      = ctx.settings.get;
-  const { scene, store } = state;
-  const hasHdri  = Boolean(store.info?.hdri);
-  const enabled  = Boolean(get('envFallbackEnabled')) && state.visible;
-
-  if (hasHdri || !enabled) {
-    if (state.fallbackEnvRT && scene.environment === state.fallbackEnvRT.texture) {
-      scene.environment = null;
-    }
-    if ('environmentIntensity' in scene && hasHdri) {
-      scene.environmentIntensity = 1;
-    }
-    return;
-  }
-
-  const renderer = ctx.service.get('rendering')?.renderer ?? null;
-  if (!renderer) return;
-
-  if (!state.fallbackEnvRT) {
-    const pmrem   = new PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    state.fallbackEnvRT = pmrem.fromScene(roomEnv, get('envFallbackSigma'));
-    roomEnv.dispose();
-    pmrem.dispose();
-  }
-
-  if (!scene.environment || scene.environment === state.fallbackEnvRT.texture) {
-    scene.environment = state.fallbackEnvRT.texture;
-    if ('environmentIntensity' in scene) {
-      scene.environmentIntensity = Number(get('envFallbackIntensity')) || 0;
-    }
-  }
 }
 
 function applySky(ctx, state) {
@@ -125,7 +89,6 @@ function applySky(ctx, state) {
     scene.background = new Color(get('color'));
   }
 
-  syncFallbackEnvironment(ctx, state);
   ctx.emit('world:timeOfDayChanged', store.timeOfDay);
 }
 
@@ -154,7 +117,6 @@ export function activate(ctx, { scene, store }) {
     visible       : Boolean(get('visible') ?? true),
     timeHours     : wrapHours(get('timeHours')),
     sunDir        : new Vector3(),
-    fallbackEnvRT : null,
     realtimeAcc   : 0,
   };
   activeState = state;
@@ -165,11 +127,6 @@ export function activate(ctx, { scene, store }) {
     if (key === 'visible') state.visible = Boolean(val);
     if (key === 'timeHours') state.timeHours = wrapHours(val);
     if (key === 'skyScale') skyMesh.scale.setScalar(Number(val) || get('skyScale'));
-    if (key === 'envFallbackSigma' && state.fallbackEnvRT) {
-      if (scene.environment === state.fallbackEnvRT.texture) scene.environment = null;
-      state.fallbackEnvRT.dispose();
-      state.fallbackEnvRT = null;
-    }
     applySky(ctx, state);
   });
 
@@ -204,11 +161,6 @@ export function activate(ctx, { scene, store }) {
     if (activeState === state) activeState = null;
     store.environments?.delete('sky');
     store.timeOfDay = null;
-    if (state.fallbackEnvRT) {
-      if (scene.environment === state.fallbackEnvRT.texture) scene.environment = null;
-      state.fallbackEnvRT.dispose();
-      state.fallbackEnvRT = null;
-    }
     objectDispose(skyMesh);
     if (!store.info?.hdri) scene.background = beforeBg;
   });
@@ -216,9 +168,6 @@ export function activate(ctx, { scene, store }) {
 
 export function update(ctx, frame) {
   if (!activeState) return;
-  if (!activeState.fallbackEnvRT && !activeState.store.info?.hdri && activeState.visible && ctx.settings.get('envFallbackEnabled')) {
-    syncFallbackEnvironment(ctx, activeState);
-  }
   const mode = ctx.settings.get('clockMode');
   if (mode === 'simulated') {
     const dt = frame.gameDt ?? 0;

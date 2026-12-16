@@ -24,9 +24,6 @@ export default {
   nightTurbidity        : 1.5,
   nightRayleigh         : 0.18,
   minSunY               : -0.08,
-  envFallbackEnabled    : true,          // lightweight PMREM fallback so reflective PBR materials never turn black without HDRI
-  envFallbackSigma      : 0.04,
-  envFallbackIntensity  : 0.9,
 };
 
 export const ui = {
@@ -44,7 +41,5 @@ export const ui = {
   dayRadianceScale      : { type: 'slider', label: 'Sky brightness', min: 0.05, max: 1.0, step: 0.01 },
   turbidity             : { type: 'slider', label: 'Atmosphere turbidity', min: 0.5, max: 20, step: 0.5 },
   rayleigh              : { type: 'slider', label: 'Rayleigh scattering', min: 0.1, max: 4, step: 0.1 },
-  envFallbackEnabled    : { type: 'checkbox', label: 'Fallback reflections (no HDRI)' },
-  envFallbackIntensity  : { type: 'slider', label: 'Fallback IBL intensity', min: 0, max: 1.5, step: 0.05 },
   color                 : { type: 'color', label: 'Solid sky colour' },
 };

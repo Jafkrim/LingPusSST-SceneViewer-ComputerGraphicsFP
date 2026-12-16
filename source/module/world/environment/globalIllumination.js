@@ -26,6 +26,24 @@ function sampleSceneLights(scene, defaults) {
   return { sunColor, sunIntensity, skyColor, groundColor, hemiIntensity };
 }
 
+// glTF models are drawn through the BatchedMesh pool, so they are not meshes under the entities root.
+// Hand their template geometry and per-instance world matrix to the surface cache instead.
+function batchedSources(store) {
+  const pool = store.batchPool;
+  if (!pool) return [];
+  const sources = [];
+  for (const [id, { object }] of store.entities) {
+    if (!object?.userData?.isBatchedProxy || !object.visible) continue;
+    const rec = pool.getProxyRenderParts(id);
+    if (!rec) continue;
+    rec.proxy.updateWorldMatrix(true, false);
+    for (const part of rec.parts) {
+      sources.push({ geometry: part.geometry, matrixWorld: rec.proxy.matrixWorld.clone(), material: part.material });
+    }
+  }
+  return sources;
+}
+
 function refreshGI(ctx, state) {
   const get = ctx.settings.get;
   if (!state.enabled) {
@@ -34,8 +52,7 @@ function refreshGI(ctx, state) {
   }
 
   if (state.cacheDirty) {
-    const roots = [state.store.roots?.entities, state.scene].filter(Boolean);
-    state.surfels    = buildSurfaceCache([roots[0] ?? state.scene], get('sampleBudget'), get('defaultAlbedo'));
+    state.surfels    = buildSurfaceCache([state.store.roots?.entities ?? state.scene], get('sampleBudget'), get('defaultAlbedo'), batchedSources(state.store));
     state.cacheDirty = false;
   }
 

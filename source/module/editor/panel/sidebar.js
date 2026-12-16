@@ -487,7 +487,7 @@ export function activate(ctx) {
           addRenderSection('viewportGuides', 'Viewport Guides', guideControls, true);
         }
 
-        // 8. Scene Environment toggles (Sky, Lighting, Fog, GI, Ground, Landmarks) + Clear HDRI
+        // 8. Scene Environment toggles (Sky, Lighting, Fog, GI) + Clear HDRI
         const envs = world.environments();
         if (envs.length > 0) {
           const envControls = envs.map((env) => checkboxCreate({
