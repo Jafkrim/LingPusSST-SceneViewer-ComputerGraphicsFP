@@ -77,8 +77,8 @@ The full folder reference is in [Project Structure](docs/projectStructure.md).
 
 The documentation is a chain of pages. Each page links to the previous and next page and back to this index.
 
-In-Site documentation:
-https://drive.google.com/drive/folders/1aqkRwnY5tV1hE_C9kcAyfSmDAKa4xt0I?usp=drive_link
+In-Site documentation:<br>
+https://drive.google.com/drive/folders/1aqkRwnY5tV1hE_C9kcAyfSmDAKa4xt0I?usp=drive_link<br>
 https://drive.google.com/drive/folders/1hhIlq8XrHQtNXeVLXXf_It6uczdgyB0R?usp=sharing
 
 | Page | Contents |
