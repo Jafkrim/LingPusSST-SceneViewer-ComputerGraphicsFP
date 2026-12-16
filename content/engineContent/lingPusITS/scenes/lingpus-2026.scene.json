@@ -1,7 +1,153 @@
 {
   "version": 1,
-  "name": "Sandbox",
+  "name": "lingpus-2026",
   "entities": [
-    { "id": "start", "name": "PlayerStart", "category": "playerStart", "transform": { "position": [0, 0, 6], "rotation": [0, 0, 0] }, "metadata": {} }
+    {
+      "id": "light_5a3a1676",
+      "name": "SpotLight",
+      "category": "light",
+      "asset": {
+        "type": "light",
+        "lightType": "spot",
+        "color": "#ffffff",
+        "intensity": 25,
+        "castShadow": true,
+        "distance": 30,
+        "decay": 2,
+        "angle": 0.5235987755982988,
+        "penumbra": 0.35
+      },
+      "transform": {
+        "position": [
+          -6.9393,
+          2.8637,
+          1.5299
+        ],
+        "rotation": [
+          -60.375,
+          -40.125,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "metadata": {
+        "presetCategory": "BasicLight",
+        "presetType": "spot"
+      }
+    },
+    {
+      "id": "start",
+      "name": "PlayerStart",
+      "category": "playerStart",
+      "transform": {
+        "position": [
+          0,
+          1.6089,
+          6
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "metadata": {}
+    },
+    {
+      "id": "shape_87b870c8",
+      "name": "Sphere",
+      "category": "shape",
+      "asset": {
+        "type": "shape",
+        "shape": "sphere"
+      },
+      "transform": {
+        "position": [
+          -5.9891,
+          1.3597,
+          0.6357
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "metadata": {
+        "presetCategory": "BasicShape",
+        "presetType": "sphere"
+      }
+    },
+    {
+      "id": "shape_09a92968",
+      "name": "Plane",
+      "category": "shape",
+      "asset": {
+        "type": "shape",
+        "shape": "plane"
+      },
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          100,
+          100,
+          100
+        ]
+      },
+      "metadata": {
+        "presetCategory": "BasicShape",
+        "presetType": "plane"
+      }
+    },
+    {
+      "id": "model_c3d11fa6",
+      "name": "lapangan1.10",
+      "category": "models",
+      "asset": {
+        "type": "model",
+        "path": "engineContent/lingPusITS/models/lapangan1.10.glb"
+      },
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "metadata": {}
+    }
   ]
 }
