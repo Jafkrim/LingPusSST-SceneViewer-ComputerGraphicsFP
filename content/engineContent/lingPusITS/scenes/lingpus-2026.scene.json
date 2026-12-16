@@ -121,6 +121,33 @@
         "presetCategory": "BasicShape",
         "presetType": "plane"
       }
+    },
+    {
+      "id": "model_c3d11fa6",
+      "name": "lapangan1.10",
+      "category": "models",
+      "asset": {
+        "type": "model",
+        "path": "engineContent/lingPusITS/models/lapangan1.10.glb"
+      },
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "metadata": {}
     }
   ]
 }
