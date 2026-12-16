@@ -164,6 +164,7 @@ export default {
       environments  : new Map(),
       guides        : null,
       hdri          : null,
+      timeOfDay     : null,
       info          : { id: null, name: null, hdri: null },
       entities      : new Map(),
       builder       : (type) => tracker?.entries().find(({ handle, value }) => handle.kind === 'entity' && handle.file === type && typeof value?.build === 'function')?.value ?? null,
@@ -185,6 +186,7 @@ export default {
       sceneName        : () => store.info.name,
       defaultSceneName : () => store.defaultSceneName,
       currentHdri      : () => store.info.hdri,
+      timeOfDay        : () => store.timeOfDay ?? null,
       roots            : () => store.roots,
       batchPool        : () => batchPool,
       guides           : () => store.guides,
@@ -239,16 +241,29 @@ export default {
         const base    = String(label || presetType || kind).replace(/\s+/g, '');
         const unique  = nameUnique(base, takenNames());
         const defPos  = position ?? builder?.defaultPosition?.() ?? [0, 0, 0];
-        const asset   = kind === 'light'
-          ? { type: 'light', lightType: presetType }
-          : { type: 'shape', shape: presetType };
+        let asset;
+        let category;
+        let presetCategory;
+        if (kind === 'light') {
+          asset          = { type: 'light', lightType: presetType };
+          category       = 'light';
+          presetCategory = 'BasicLight';
+        } else if (kind === 'camera') {
+          asset          = { type: 'camera', presetType };
+          category       = 'camera';
+          presetCategory = 'CameraPreset';
+        } else {
+          asset          = { type: 'shape', shape: presetType };
+          category       = 'prop';
+          presetCategory = 'BasicShape';
+        }
         return spawnEntity({
           id        : makeEntityId(kind),
           name      : unique,
-          category  : kind === 'light' ? 'light' : 'prop',
+          category,
           asset,
           transform : { position: [...defPos], rotation: rotation ?? [0, 0, 0], scale: scale ?? [1, 1, 1] },
-          metadata  : { presetCategory: kind === 'light' ? 'BasicLight' : 'BasicShape', presetType },
+          metadata  : { presetCategory, presetType },
         });
       },
 

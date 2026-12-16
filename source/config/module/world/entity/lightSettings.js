@@ -1,13 +1,12 @@
-// Preset lights: point, spot, directional, area.
+// Preset lights: point, spot, area (directional sun/moon is owned by the Astronomical Time-of-Day system; legacy directional still deserializes).
 export default {
   clickSpawnPosition : [0, 0, 0],
   defaultColor       : '#ffffff',
   rotationOrder      : 'YXZ',
   catalog : [
-    { id: 'point',       label: 'Point Light' },
-    { id: 'spot',        label: 'Spot Light' },
-    { id: 'directional', label: 'Directional Light' },
-    { id: 'area',        label: 'Area Light' },
+    { id: 'point', label: 'Point Light' },
+    { id: 'spot',  label: 'Spot Light' },
+    { id: 'area',  label: 'Area Light' },
   ],
   types : {
     directional : {

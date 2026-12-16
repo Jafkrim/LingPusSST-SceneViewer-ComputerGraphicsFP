@@ -17,6 +17,7 @@ function createGradientTexture(steps, shadowFloor, highlightCap, gradientGamma) 
     data[i * 4 + 3] = 255;
   }
   const tex = new THREE.DataTexture(data, count, 1, THREE.RGBAFormat);
+  tex.colorSpace      = THREE.NoColorSpace;
   tex.minFilter       = THREE.NearestFilter;
   tex.magFilter       = THREE.NearestFilter;
   tex.generateMipmaps = false;
@@ -145,7 +146,7 @@ export function activate(ctx, api) {
         if (obj.isDirectionalLight) {
           savedLights.push([obj, obj.intensity]);
           obj.intensity *= sunScale;
-        } else if (obj.isHemisphereLight) {
+        } else if (obj.isHemisphereLight || obj.isLightProbe) {
           savedLights.push([obj, obj.intensity]);
           obj.intensity *= hemiScale;
         }

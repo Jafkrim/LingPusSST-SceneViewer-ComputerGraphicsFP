@@ -1,9 +1,10 @@
-// Procedural physical Sky dome + Dynamic Time-of-Day driver (yields automatically when HDRI is active).
-import { Color, Vector3 } from 'three';
+// Procedural physical Sky dome + Astronomical Time-of-Day driver + lightweight PMREM fallback (yields to HDRI).
+import { Color, PMREMGenerator, Vector3 } from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { lerp as numberLerp } from '../../../shared/math/numberLerp.js';
 import { objectDispose } from '../../../shared/disposal/objectDispose.js';
-import { computeSolarState, wrapHours } from '../lib/sunCycle.js';
+import { computeSolarState, getLocalClockHours, wrapHours } from '../lib/sunCycle.js';
 
 let activeState = null;
 
@@ -23,21 +24,81 @@ function patchSkyRadiance(skyMesh, initialScale) {
   mat.needsUpdate = true;
 }
 
+function syncFallbackEnvironment(ctx, state) {
+  const get      = ctx.settings.get;
+  const { scene, store } = state;
+  const hasHdri  = Boolean(store.info?.hdri);
+  const enabled  = Boolean(get('envFallbackEnabled')) && state.visible;
+
+  if (hasHdri || !enabled) {
+    if (state.fallbackEnvRT && scene.environment === state.fallbackEnvRT.texture) {
+      scene.environment = null;
+    }
+    if ('environmentIntensity' in scene && hasHdri) {
+      scene.environmentIntensity = 1;
+    }
+    return;
+  }
+
+  const renderer = ctx.service.get('rendering')?.renderer ?? null;
+  if (!renderer) return;
+
+  if (!state.fallbackEnvRT) {
+    const pmrem   = new PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    state.fallbackEnvRT = pmrem.fromScene(roomEnv, get('envFallbackSigma'));
+    roomEnv.dispose();
+    pmrem.dispose();
+  }
+
+  if (!scene.environment || scene.environment === state.fallbackEnvRT.texture) {
+    scene.environment = state.fallbackEnvRT.texture;
+    if ('environmentIntensity' in scene) {
+      scene.environmentIntensity = Number(get('envFallbackIntensity')) || 0;
+    }
+  }
+}
+
 function applySky(ctx, state) {
   const get = ctx.settings.get;
   const { scene, store, skyMesh, beforeBg, sunDir } = state;
   const hasHdri    = Boolean(store.info?.hdri);
   const isPhysical = get('mode') === 'physical';
+  const clockMode  = get('clockMode');
 
-  const solar = computeSolarState(state.timeHours, get('azimuthDeg'), sunDir);
+  const clockHours = clockMode === 'realtime'
+    ? getLocalClockHours(get('timezoneOffsetHours'))
+    : state.timeHours;
+
+  const solar = computeSolarState({
+    timeHours           : clockHours,
+    timeOffsetHours     : get('timeOffsetHours'),
+    timezoneOffsetHours : get('timezoneOffsetHours'),
+    dayOfYear           : get('dayOfYear'),
+    latitude            : get('latitude'),
+    longitude           : get('longitude'),
+    northYawDeg         : get('northYawDeg'),
+  }, sunDir);
+
   store.timeOfDay = {
-    timeHours      : solar.timeHours,
-    azimuthDeg     : solar.azimuthDeg,
-    elevationDeg   : solar.elevationDeg,
-    dayFactor      : solar.dayFactor,
-    twilightFactor : solar.twilightFactor,
-    nightFactor    : solar.nightFactor,
-    sunDirection   : { x: sunDir.x, y: sunDir.y, z: sunDir.z },
+    clockMode,
+    timeHours           : solar.timeHours,
+    localClockHours     : solar.localClockHours,
+    solarTimeHours      : solar.solarTimeHours,
+    timeOffsetHours     : solar.timeOffsetHours,
+    timezoneOffsetHours : solar.timezoneOffsetHours,
+    dayOfYear           : solar.dayOfYear,
+    latitude            : solar.latitude,
+    longitude           : solar.longitude,
+    northYawDeg         : solar.northYawDeg,
+    azimuthDeg          : solar.azimuthDeg,
+    elevationDeg        : solar.elevationDeg,
+    declinationDeg      : solar.declinationDeg,
+    equationOfTimeMin   : solar.equationOfTimeMin,
+    dayFactor           : solar.dayFactor,
+    twilightFactor      : solar.twilightFactor,
+    nightFactor         : solar.nightFactor,
+    sunDirection        : { x: sunDir.x, y: sunDir.y, z: sunDir.z },
   };
 
   if (hasHdri) {
@@ -64,6 +125,7 @@ function applySky(ctx, state) {
     scene.background = new Color(get('color'));
   }
 
+  syncFallbackEnvironment(ctx, state);
   ctx.emit('world:timeOfDayChanged', store.timeOfDay);
 }
 
@@ -89,9 +151,11 @@ export function activate(ctx, { scene, store }) {
     store,
     skyMesh,
     beforeBg,
-    visible   : Boolean(get('visible') ?? true),
-    timeHours : wrapHours(get('timeHours')),
-    sunDir    : new Vector3(),
+    visible       : Boolean(get('visible') ?? true),
+    timeHours     : wrapHours(get('timeHours')),
+    sunDir        : new Vector3(),
+    fallbackEnvRT : null,
+    realtimeAcc   : 0,
   };
   activeState = state;
 
@@ -101,16 +165,27 @@ export function activate(ctx, { scene, store }) {
     if (key === 'visible') state.visible = Boolean(val);
     if (key === 'timeHours') state.timeHours = wrapHours(val);
     if (key === 'skyScale') skyMesh.scale.setScalar(Number(val) || get('skyScale'));
+    if (key === 'envFallbackSigma' && state.fallbackEnvRT) {
+      if (scene.environment === state.fallbackEnvRT.texture) scene.environment = null;
+      state.fallbackEnvRT.dispose();
+      state.fallbackEnvRT = null;
+    }
     applySky(ctx, state);
   });
 
   ctx.on('world:hdriChanged', () => applySky(ctx, state));
-  ctx.on('world:setTimeOfDay', ({ timeHours, azimuthDeg } = {}) => {
-    if (Number.isFinite(timeHours)) {
-      state.timeHours = wrapHours(timeHours);
+  ctx.on('world:setTimeOfDay', (patch = {}) => {
+    if (Number.isFinite(patch.timeHours)) {
+      state.timeHours = wrapHours(patch.timeHours);
       ctx.settings.set('timeHours', state.timeHours);
     }
-    if (Number.isFinite(azimuthDeg)) ctx.settings.set('azimuthDeg', azimuthDeg);
+    if (typeof patch.clockMode === 'string') ctx.settings.set('clockMode', patch.clockMode);
+    if (Number.isFinite(patch.timeOffsetHours)) ctx.settings.set('timeOffsetHours', patch.timeOffsetHours);
+    if (Number.isFinite(patch.timezoneOffsetHours)) ctx.settings.set('timezoneOffsetHours', patch.timezoneOffsetHours);
+    if (Number.isFinite(patch.dayOfYear)) ctx.settings.set('dayOfYear', patch.dayOfYear);
+    if (Number.isFinite(patch.latitude)) ctx.settings.set('latitude', patch.latitude);
+    if (Number.isFinite(patch.longitude)) ctx.settings.set('longitude', patch.longitude);
+    if (Number.isFinite(patch.northYawDeg)) ctx.settings.set('northYawDeg', patch.northYawDeg);
     applySky(ctx, state);
   });
 
@@ -129,6 +204,11 @@ export function activate(ctx, { scene, store }) {
     if (activeState === state) activeState = null;
     store.environments?.delete('sky');
     store.timeOfDay = null;
+    if (state.fallbackEnvRT) {
+      if (scene.environment === state.fallbackEnvRT.texture) scene.environment = null;
+      state.fallbackEnvRT.dispose();
+      state.fallbackEnvRT = null;
+    }
     objectDispose(skyMesh);
     if (!store.info?.hdri) scene.background = beforeBg;
   });
@@ -136,9 +216,20 @@ export function activate(ctx, { scene, store }) {
 
 export function update(ctx, frame) {
   if (!activeState) return;
-  if (!ctx.settings.get('cycleEnabled')) return;
-  const dt = frame.gameDt ?? 0;
-  if (dt <= 0) return;
-  activeState.timeHours = wrapHours(activeState.timeHours + dt * ctx.settings.get('cycleSpeed'));
-  applySky(ctx, activeState);
+  if (!activeState.fallbackEnvRT && !activeState.store.info?.hdri && activeState.visible && ctx.settings.get('envFallbackEnabled')) {
+    syncFallbackEnvironment(ctx, activeState);
+  }
+  const mode = ctx.settings.get('clockMode');
+  if (mode === 'simulated') {
+    const dt = frame.gameDt ?? 0;
+    if (dt <= 0) return;
+    activeState.timeHours = wrapHours(activeState.timeHours + dt * ctx.settings.get('cycleSpeed'));
+    applySky(ctx, activeState);
+  } else if (mode === 'realtime') {
+    activeState.realtimeAcc += frame.rawDt ?? 0;
+    if (activeState.realtimeAcc >= ctx.settings.get('realtimeSyncInterval')) {
+      activeState.realtimeAcc = 0;
+      applySky(ctx, activeState);
+    }
+  }
 }

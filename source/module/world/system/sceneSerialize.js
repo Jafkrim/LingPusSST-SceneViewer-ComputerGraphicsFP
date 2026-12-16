@@ -28,6 +28,8 @@ export const activate = (ctx, { store }) => ({
       if (object?.isLight) {
         const lightProps = serializeLightProps(object);
         asset = { ...(asset ?? { type: 'light', lightType: object.userData?.presetType ?? 'point' }), ...lightProps };
+      } else if (object?.userData?.isCameraPreset && object.userData.cameraPreset) {
+        asset = { type: 'camera', ...structuredClone(object.userData.cameraPreset) };
       }
       return {
         id       : data.id,

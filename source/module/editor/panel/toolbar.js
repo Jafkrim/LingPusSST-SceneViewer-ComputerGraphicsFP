@@ -1,4 +1,4 @@
-// Top viewport toolbar: File, Camera, Controller, ViewMode, Gizmos, Space toggle, Add Light/Shape (click or drag), Settings, Play.
+// Top viewport toolbar: File, Camera, Controller, ViewMode, Gizmos, Space toggle, Add Light/Shape/Camera (click or drag), Settings, Play.
 import { scrubNumberCreate } from '../../../ui-kit/widget/scrubNumberCreate.js';
 import { toolbarCreate }     from '../../../ui-kit/widget/toolbarCreate.js';
 
@@ -154,7 +154,7 @@ export function activate(ctx) {
       });
       spaceBtn.classList.toggle('is-active', editor.space.get() === 'local');
 
-      // 7. Add Light / Add Shape preset menus (right side, click -> [0,0,0] or drag -> viewport place)
+      // 7. Add Light / Add Shape / Add Camera preset menus (click -> default pos or drag -> viewport place)
       const addPresetMenu = (kind, label, title) => tb.addDropdown({
         label,
         title,
@@ -199,8 +199,9 @@ export function activate(ctx) {
         }),
       });
 
-      addPresetMenu('light', '+ Light', 'Add Light (Click to spawn at origin or Drag to place)');
-      addPresetMenu('shape', '+ Shape', 'Add Shape (Click to spawn at origin or Drag to place)');
+      addPresetMenu('light',  '+ Light',  'Add Light (Click to spawn or Drag to place)');
+      addPresetMenu('shape',  '+ Shape',  'Add Shape (Click to spawn or Drag to place)');
+      addPresetMenu('camera', '+ Camera', 'Add Camera Preset (Click to spawn or Drag to place)');
 
       tb.addButton({
         label      : 'Settings',

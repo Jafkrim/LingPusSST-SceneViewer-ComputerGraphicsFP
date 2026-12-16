@@ -8,7 +8,7 @@ export default {
   antialias           : true,
   powerPreference     : 'high-performance',
   maxPixelRatio       : 2,
-  reversedZ           : false,
+  reversedZ           : true,
   shadowsEnabled      : true,
   shadowType          : 'pcfSoft',
   maxPendingGpuQueries: 8,

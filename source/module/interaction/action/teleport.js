@@ -1,4 +1,4 @@
-// Teleports the active camera pose to a target entity or explicit world coordinates.
+// Teleports the active camera pose to a target entity, explicit world coordinates, or activates a placed Camera Preset for guided tours.
 import { Vector3 } from 'three';
 
 export const appModes = ['playing'];
@@ -11,6 +11,14 @@ export function activate(ctx) {
       const camera = ctx.service.require('camera');
       const world  = ctx.service.get('world');
       const eyeY   = Number.isFinite(params.eyeHeightOffset) ? params.eyeHeightOffset : ctx.settings.get('eyeHeightOffset');
+
+      if (params.targetId && world) {
+        const entry = world.entity(params.targetId);
+        if (entry?.object?.userData?.isCameraPreset) {
+          ctx.emit('world:activateCameraPreset', { id: params.targetId });
+          return { moved: true, cameraPresetId: params.targetId };
+        }
+      }
 
       let dest = null;
       let yaw  = params.yaw;

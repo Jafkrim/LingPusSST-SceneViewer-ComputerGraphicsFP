@@ -1,7 +1,7 @@
 // Shared non-guide mesh material swap helper for diagnostic viewport view modes and styles.
 export function isSceneGuide(obj) {
   for (let n = obj; n; n = n.parent) {
-    if (n.userData?.isViewportGuide || n.userData?.isGizmo || n.userData?.isSky) return true;
+    if (n.userData?.isViewportGuide || n.userData?.isGizmo || n.userData?.isSky || n.userData?.isCameraHelper) return true;
   }
   return Boolean(obj.material?.isShaderMaterial);
 }

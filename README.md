@@ -145,7 +145,7 @@ npm run dev
      1. `sceneLoad` reads the file.
      2. `entity` plugins (`box`, `shape`, `light`, `model` with Draco/Meshopt/`BatchedMesh`, `prefab`) build objects into `WorldEntities` / `LightingRig` containers.
      3. `spatial` makes a solid set (BVH), one `collider` plugin (`mesh`, `bounds`, `none`) per object (kept in sync incrementally).
-     4. `environment` plugins (`sky`, `lighting`, `ground`, `landmarks`, `hdri`) are added.
+     4. `environment` plugins (`sky`, `lighting`, `fog`, `globalIllumination`, `ground`, `landmarks`, `hdri`) are added.
    - `camera` runs hybrid `walk` mode (capsule, gravity, jump, step-up, slopes + inertial accel/decel, `turnAroundBoost`, toggled `crouch`, gait head bob, and landing spring) from the `playerStart` entity.
    - `rendering` draws with the `pr` style and active `viewMode` (`lit` by default, with live Reversed-Z enabled when supported).
    - `input` holds the pointer lock.
@@ -382,10 +382,10 @@ Design comes from the graphics pipeline: fixed stages are provided by the engine
 | Asset type builder (`box`, `shape`, `light`, `model`, `prefab`) | `module/world/entity/` | plugin + settings |
 | Collider kind (`mesh`, `bounds`, `none`) | `module/world/collider/` | plugin + settings |
 | World system (`sceneLoad`, `sceneSerialize`, `spatial`) | `module/world/system/` | plugin + settings |
-| Environment feature (`sky`, `lighting`, `ground`, `landmarks`, `hdri`, `viewportGuides`...) | `module/world/environment/` | plugin + settings |
+| Environment feature (`sky`, `lighting`, `fog`, `globalIllumination`, `ground`, `landmarks`, `hdri`, `viewportGuides`...) | `module/world/environment/` | plugin + settings |
 | Rendering style (`pr` now, toon later) | `module/rendering/style/` | plugin + settings |
 | Viewport view mode (`lit`, `unlit`, `wireframe`, `lighting`, `reflection`, `collision`) | `module/rendering/viewMode/` | plugin + settings |
-| Screen effect over the frame (`bloomGrade`, `selectionOutline`, `transformGizmo`...) | `module/rendering/postProcess/` | plugin + settings |
+| Screen effect over the frame (`ssr`, `bloomGrade`, `selectionOutline`, `transformGizmo`...) | `module/rendering/postProcess/` | plugin + settings |
 | Theme preset (dark, light...) | `module/theme/preset/` | plugin + settings (tokens are the settings) |
 | Menu screen | `module/menu/screen/` | plugin + settings |
 | Content source | `module/content/source/` | plugin + settings |
@@ -426,7 +426,7 @@ The host defines what a plugin receives (`api`, 2nd argument of `activate`) and 
 | `editor/inspectorSection` | `{ selection }` | `{ title, supports(selection), build(selection) }` | Asked by `editor.sections(selection)` |
 | `editor/command` | `{ selection }` | `{ run(params) }` | Run via `editor.run(id, params)` |
 
-World host `store`: `info { id, name, hdri }`, `roots { entities, lighting }`, `entities Map id -> { data, object }`, `environments Map`, `guides`, `hdri`, `batchPool`, `shadowFit`, `builder(type)`, `collider(name)`, `solids.add(object, colliderName, owner) -> remove()`, `spawnEntity`, `removeEntity`, `schemaVersion`, `spawnCategory`, `defaultSceneName`.
+World host `store`: `info { id, name, hdri }`, `roots { entities, lighting }`, `entities Map id -> { data, object }`, `environments Map`, `guides`, `hdri`, `timeOfDay`, `batchPool`, `shadowFit`, `builder(type)`, `collider(name)`, `solids.add(object, colliderName, owner) -> remove()`, `spawnEntity`, `removeEntity`, `schemaVersion`, `spawnCategory`, `defaultSceneName`.
 
 Collider choice per entity, in order: `asset.collision` → setting `colliderByType[asset.type]` → setting `colliderDefault`. No geometry = no solid.
 
@@ -510,7 +510,7 @@ Part rules: an item without its own `appModes` follows its module's `appModes`. 
 
 Services: `settings`, `input`, `world`, `spatial`, `camera`, `rendering`, `theme`, `content`, `hud`, `popup`, `interaction`, `editor`. Provided by `app/main.js`: `content-manifest`, `content-watch`, `content-write`.
 
-Bus events: `mode:changed`, `settings:changed`, `module:failed`, `module:progress`, `bus:error`, `app:flush`, `theme:applied`, `input:click`, `input:lockChanged`, `input:action`, `input:actionUp`, `input:wheel`, `input:pinch`, `input:pointerDown`, `input:pointerMove`, `input:pointerUp`, `world:sceneLoaded`, `world:entityAdded`, `world:entityRemoved`, `world:transformUpdated`, `world:entityTransformed`, `world:environmentChanged`, `world:hdriChanged`, `world:timeOfDayChanged`, `world:setTimeOfDay`, `world:changed`, `camera:modeChanged`, `camera:activeCameraChanged`, `camera:lensChanged`, `rendering:resized`, `rendering:viewModeChanged`, `rendering:reversedZChanged`, `interaction:focusChanged`, `interaction:ran`, `editor:selectionChanged`, `editor:toolChanged`, `editor:spaceChanged`, `editor:panelVisibilityChanged`, `editor:hudChanged`, `editor:sceneSaved`, `editor:historyChanged`.
+Bus events: `mode:changed`, `settings:changed`, `module:failed`, `module:progress`, `bus:error`, `app:flush`, `theme:applied`, `input:click`, `input:lockChanged`, `input:action`, `input:actionUp`, `input:wheel`, `input:pinch`, `input:pointerDown`, `input:pointerMove`, `input:pointerUp`, `world:sceneLoaded`, `world:entityAdded`, `world:entityRemoved`, `world:transformUpdated`, `world:entityTransformed`, `world:environmentChanged`, `world:hdriChanged`, `world:timeOfDayChanged`, `world:setTimeOfDay`, `world:activateCameraPreset`, `world:cameraPresetStateChanged`, `world:changed`, `camera:modeChanged`, `camera:activeCameraChanged`, `camera:lensChanged`, `rendering:resized`, `rendering:viewModeChanged`, `rendering:reversedZChanged`, `interaction:focusChanged`, `interaction:ran`, `editor:selectionChanged`, `editor:toolChanged`, `editor:spaceChanged`, `editor:panelVisibilityChanged`, `editor:hudChanged`, `editor:sceneSaved`, `editor:historyChanged`.
 
 `module.json` keys: `appModes` (default every mode), `phase` (`input` | `simulate` | `render` | `ui`, default `simulate`), `index` (default 0), `requires` (module ids that must be active in the mode, else the module is skipped with a message), `parts`, `contributes`, `name`.
 
@@ -596,20 +596,20 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 
 #### Engine
 
-362/362 completed (100.00%)
+371/371 completed (100.00%)
 
 ##### Overview
 
 | source folder | wip | done | total |
 | :--- | ---: | ---: | ---: |
 | app | 0 | 3 | 3 |
-| config | 0 | 96 | 96 |
+| config | 0 | 100 | 100 |
 | core | 0 | 41 | 41 |
-| module | 0 | 140 | 140 |
+| module | 0 | 145 | 145 |
 | shared | 0 | 10 | 10 |
 | tool | 0 | 43 | 43 |
 | ui-kit | 0 | 29 | 29 |
-| **total** | **0** | **362** | **362** |
+| **total** | **0** | **371** | **371** |
 
 ##### Detail
 
@@ -641,6 +641,7 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 | source/config/module/editor/command/toggleSpaceSettings.js | - | done |
 | source/config/module/editor/command/undoSettings.js | - | done |
 | source/config/module/editor/editorSettings.js | - | done |
+| source/config/module/editor/inspectorSection/cameraSectionSettings.js | - | done |
 | source/config/module/editor/inspectorSection/entitySectionSettings.js | - | done |
 | source/config/module/editor/inspectorSection/interactionSectionSettings.js | - | done |
 | source/config/module/editor/inspectorSection/lightSectionSettings.js | - | done |
@@ -680,6 +681,7 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 | source/config/module/popup/popupSettings.js | - | done |
 | source/config/module/rendering/postProcess/bloomGradeSettings.js | - | done |
 | source/config/module/rendering/postProcess/selectionOutlineSettings.js | - | done |
+| source/config/module/rendering/postProcess/ssrSettings.js | - | done |
 | source/config/module/rendering/postProcess/transformGizmoSettings.js | - | done |
 | source/config/module/rendering/renderingSettings.js | - | done |
 | source/config/module/rendering/style/claySettings.js | - | done |
@@ -697,11 +699,13 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 | source/config/module/world/collider/boundsSettings.js | - | done |
 | source/config/module/world/collider/meshSettings.js | - | done |
 | source/config/module/world/entity/boxSettings.js | - | done |
+| source/config/module/world/entity/cameraSettings.js | - | done |
 | source/config/module/world/entity/lightSettings.js | - | done |
 | source/config/module/world/entity/modelSettings.js | - | done |
 | source/config/module/world/entity/prefabSettings.js | - | done |
 | source/config/module/world/entity/shapeSettings.js | - | done |
 | source/config/module/world/environment/fogSettings.js | - | done |
+| source/config/module/world/environment/globalIlluminationSettings.js | - | done |
 | source/config/module/world/environment/groundSettings.js | - | done |
 | source/config/module/world/environment/hdriSettings.js | - | done |
 | source/config/module/world/environment/landmarksSettings.js | - | done |
@@ -785,6 +789,7 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 | source/module/editor/command/toggleHud.js | - | done |
 | source/module/editor/command/toggleSpace.js | - | done |
 | source/module/editor/command/undo.js | - | done |
+| source/module/editor/inspectorSection/cameraSection.js | - | done |
 | source/module/editor/inspectorSection/entitySection.js | - | done |
 | source/module/editor/inspectorSection/interactionSection.js | - | done |
 | source/module/editor/inspectorSection/lightSection.js | - | done |
@@ -850,6 +855,7 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 | source/module/rendering/module.json | - | done |
 | source/module/rendering/postProcess/bloomGrade.js | - | done |
 | source/module/rendering/postProcess/selectionOutline.js | - | done |
+| source/module/rendering/postProcess/ssr.js | - | done |
 | source/module/rendering/postProcess/transformGizmo.js | - | done |
 | source/module/rendering/style/clay.js | - | done |
 | source/module/rendering/style/pr.js | - | done |
@@ -868,11 +874,13 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 | source/module/world/collider/mesh.js | - | done |
 | source/module/world/collider/none.js | - | done |
 | source/module/world/entity/box.js | - | done |
+| source/module/world/entity/camera.js | - | done |
 | source/module/world/entity/light.js | - | done |
 | source/module/world/entity/model.js | - | done |
 | source/module/world/entity/prefab.js | - | done |
 | source/module/world/entity/shape.js | - | done |
 | source/module/world/environment/fog.js | - | done |
+| source/module/world/environment/globalIllumination.js | - | done |
 | source/module/world/environment/ground.js | - | done |
 | source/module/world/environment/hdri.js | - | done |
 | source/module/world/environment/landmarks.js | - | done |
@@ -888,6 +896,7 @@ export const ui = { size: { type: 'slider', label: 'Size (px)', min: 4, max: 64,
 | source/module/world/lib/sceneParse.js | - | done |
 | source/module/world/lib/solidSet.js | - | done |
 | source/module/world/lib/sunCycle.js | - | done |
+| source/module/world/lib/surfaceCacheGi.js | - | done |
 | source/module/world/lib/surfaceSnap.js | - | done |
 | source/module/world/lib/transformKeep.js | - | done |
 | source/module/world/module.js | - | done |
